@@ -26,6 +26,13 @@ sealed class Media(Dispatcher ui)
     public BitmapSource? Cover { get; private set; }
     public event Action? Changed;
 
+    /// <summary>Only for the pictures in the README.</summary>
+    public void Pretend()
+    {
+        Now = new("Evening Tide", "The Paper Boats", true, TimeSpan.FromSeconds(214), TimeSpan.FromSeconds(83), DateTimeOffset.Now, false);
+        Cover = Icons.Get(Environment.ProcessPath!, 256); Changed?.Invoke();
+    }
+
     public async void Start()
     {
         try

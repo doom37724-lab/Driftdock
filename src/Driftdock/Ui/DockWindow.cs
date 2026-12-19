@@ -58,7 +58,7 @@ sealed class DockWindow : GlassWindow
     /// <summary>Pinned apps first, in their own order, then the other open apps in the order they were opened.</summary>
     public void Refresh(List<OpenApp> open)
     {
-        var pins = _app.Pins; _front = Native.GetForegroundWindow();
+        var pins = _app.Pins; _front = FullScreen.Window();
         var want = pins.Select(p => p.Target).ToList();
         want.AddRange(_items.Keys.Where(k => !want.Contains(k, StringComparer.OrdinalIgnoreCase) && open.Exists(o => AppWindows.Same(o.Target, k))));
         want.AddRange(open.Select(o => o.Target).Where(t => !want.Contains(t, StringComparer.OrdinalIgnoreCase)));
@@ -79,11 +79,10 @@ sealed class DockWindow : GlassWindow
         var pic = Make.Image(null, 28); pic.RenderTransformOrigin = new(.5, 1); var size = new ScaleTransform(); pic.RenderTransform = size;
         var dot = new Border { Width = 5, Height = 3, CornerRadius = new(1.5), VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, 0, 0, 1) };
         var g = new Grid { Width = 44, Height = 46 }; g.Children.Add(pic); g.Children.Add(dot); pic.Margin = new(0, 0, 0, 3);
-        var name = AppWindows.Name(target); var b = Make.Button(g, name, () => { }); b.Padding = new(0); b.Margin = new(1, 0, 1, 0); b.Height = 48;
-        var it = new Item { Target = target, Button = b, Dot = dot };
+        Item? it = null; var name = AppWindows.Name(target); var b = Make.Button(g, name, () => Click(it!)); b.Padding = new(0); b.Margin = new(1, 0, 1, 0); b.Height = 48;
+        it = new Item { Target = target, Button = b, Dot = dot };
         void Grow(double to) { var a = new DoubleAnimation(to, TimeSpan.FromMilliseconds(130)) { EasingFunction = new QuadraticEase() }; size.BeginAnimation(ScaleTransform.ScaleXProperty, a); size.BeginAnimation(ScaleTransform.ScaleYProperty, a); }
         b.MouseEnter += (_, _) => Grow(1.14); b.MouseLeave += (_, _) => Grow(1);
-        b.Click += (_, _) => Click(it);
         b.MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Middle) AppWindows.Start(it.Target); };
         b.MouseRightButtonUp += (_, e) => { e.Handled = true; Menu(it, false); };
         Load(pic, target); return it;
@@ -93,7 +92,7 @@ sealed class DockWindow : GlassWindow
     void Click(Item it)
     {
         // _front was the window in front before the click: the dock itself never takes over
-        var front = Native.GetForegroundWindow();
+        var front = FullScreen.Window();
         if (it.Windows.Count == 0) AppWindows.Start(it.Target);
         else if (it.Windows.Count > 1) Menu(it, true);
         else if (it.Windows[0] == front && !Native.IsIconic(front)) AppWindows.Minimize(front);

@@ -15,6 +15,7 @@ static class Native
     [DllImport("user32.dll")] public static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(nint h);
     [DllImport("user32.dll")] public static extern nint GetShellWindow();
+    [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int pid);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(nint h, out uint pid);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(nint h, out RECT r);
     [DllImport("user32.dll")] public static extern nint MonitorFromWindow(nint h, uint flags);

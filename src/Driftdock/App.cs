@@ -16,7 +16,10 @@ sealed class App : Application
     /// <summary>For tests only: never takes the keyboard, and leaves the taskbar and the shortcut alone.</summary>
     public static readonly bool Quiet = Environment.GetEnvironmentVariable("DRIFTDOCK_QUIET") == "1";
     /// <summary>A copy with its own data folder is a test copy: it never mixes with the real one.</summary>
-    static string Tag => Environment.GetEnvironmentVariable("DRIFTDOCK_DATA") is { Length: > 0 } ? "Driftdock.Test" : "Driftdock.SingleInstance";
+    public static readonly bool Test = Environment.GetEnvironmentVariable("DRIFTDOCK_DATA") is { Length: > 0 };
+    /// <summary>For pictures: a made-up song and made-up clips, and only the pinned apps.</summary>
+    static readonly bool Demo = Quiet && Environment.GetEnvironmentVariable("DRIFTDOCK_DEMO") == "1";
+    static string Tag => Test ? "Driftdock.Test" : "Driftdock.SingleInstance";
 
     public Store Store { get; } = new(); public Clips Clips { get; } = new(); public Media Media { get; } public Updates Updates { get; } = new();
     public PillWindow Pill { get; private set; } = null!; public Release? NewVersion { get; private set; }
@@ -31,9 +34,9 @@ sealed class App : Application
         using var open = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\" + Tag + ".Open");
         using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\" + Tag + ".Quit");
         bool leave = args.Contains("--quit");   // the installer asks this before it replaces the files
-        if (!first || leave) { if (!first) (leave ? quit : open).Set(); return; }   // already running: ask that one to open its pill
+        if (!first || leave) { if (!first) { Native.AllowSetForegroundWindow(-1); (leave ? quit : open).Set(); } return; }   // already running: ask that one to open its pill
         var app = new App();
-        var wait = ThreadPool.RegisterWaitForSingleObject(open, (_, _) => app.Dispatcher.BeginInvoke(() => app.Pill?.Open()), null, -1, false);
+        var wait = ThreadPool.RegisterWaitForSingleObject(open, (_, _) => app.Dispatcher.BeginInvoke(() => { if (Quiet) app.Pill?.NextPicture(); else app.Pill?.Open(); }), null, -1, false);
         var end = ThreadPool.RegisterWaitForSingleObject(quit, (_, _) => app.Dispatcher.BeginInvoke(app.Shutdown), null, -1, true);
         app.Run(); wait.Unregister(null); end.Unregister(null);
     }
@@ -48,7 +51,8 @@ sealed class App : Application
         Pill = new(this); Pill.SourceInitialized += (_, _) => { _hwnd = new WindowInteropHelper(Pill).Handle; HwndSource.FromHwnd(_hwnd).AddHook(Message); Native.AddClipboardFormatListener(_hwnd); };
         Pill.Show(); _taskbarMade = Native.RegisterWindowMessageW("TaskbarCreated");
         if (!Quiet) SetHotkey(Store.Now.HotkeyMods, Store.Now.HotkeyKey);
-        Apply(); Store.Changed += Apply; Media.Start(); Colours();
+        if (Demo) { Media.Pretend(); foreach (var t in new[] { "https://github.com/doom37724-lab/Driftdock", "Pick up bread, milk and a birthday card", "#F05C62" }) Clips.Add(new(t, null, null, DateTime.Now)); }
+        Apply(); Store.Changed += Apply; if (!Demo) Media.Start(); Colours();
         _ = Search.LoadApps().ContinueWith(_ => Dispatcher.BeginInvoke(Soon));   // gives the dock its app names
         _onEvent = (_, ev, h, obj, child, _, _) =>
         {
@@ -75,7 +79,7 @@ sealed class App : Application
     /// <summary>Puts the settings to work.</summary>
     void Apply()
     {
-        var s = Store.Now; Clips.On = s.ClipboardOn && !Quiet; if (!s.ClipboardOn && Clips.All.Count > 0) Clips.Clear();
+        var s = Store.Now; Clips.On = s.ClipboardOn && !Quiet; if (!s.ClipboardOn && !Demo && Clips.All.Count > 0) Clips.Clear();
         if (s.DockOn && _dock is null)
         {
             _dock = new(this); _dock.Show(); _dock.Colours(_scheme);
@@ -107,7 +111,7 @@ sealed class App : Application
     {
         if (_dock is null || _reading || !_dock.Shown) return;
         _reading = true;
-        try { var open = await Task.Run(AppWindows.Read); _dock?.Refresh(open); }
+        try { var open = Demo ? Pins.Take(3).Select(p => new OpenApp(p.Target, [1])).ToList() : await Task.Run(AppWindows.Read); _dock?.Refresh(open); }
         catch (Exception ex) when (ex is COMException or InvalidCastException) { Log.Write("Could not read the open apps", ex); }
         finally { _reading = false; }
     }
@@ -187,7 +191,7 @@ sealed class App : Application
         }
     }
 
-    public void OpenSettings() { if (_settings is null) { _settings = new(this); _settings.Closed += (_, _) => _settings = null; _settings.Show(); } _settings.Activate(); }
+    public void OpenSettings() { if (_settings is null) { _settings = new(this); _settings.Closed += (_, _) => _settings = null; _settings.ShowActivated = !Quiet; _settings.Show(); } if (!Quiet) _settings.Activate(); }
     public async Task<(UpdateAnswer, Release?)> CheckForUpdate() { var r = await Updates.Ask(Updates.Mine); NewVersion = r.Item2; Store.Set(s => s with { LastUpdateCheck = DateTime.UtcNow }); return r; }
     async void DailyCheck()
     {

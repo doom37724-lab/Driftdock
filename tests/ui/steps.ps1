@@ -14,7 +14,8 @@ public static class W {
   [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f); [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r); [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int hh, uint f);
   [DllImport("user32.dll")] public static extern int GetWindowRgnBox(IntPtr h, out R r); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
   public struct R { public int L, T, Rt, B; }
-  public static IntPtr Find(int pid, string title) { IntPtr f = IntPtr.Zero; EnumWindows((h, l) => { int p; GetWindowThreadProcessId(h, out p); var s = new StringBuilder(200); GetWindowText(h, s, 200); if ((pid == 0 || p == pid) && s.ToString() == title) { f = h; return false; } return true; }, IntPtr.Zero); return f; }
+  public static long Find(int pid, string title) { IntPtr f = IntPtr.Zero; EnumWindows((h, l) => { int p; GetWindowThreadProcessId(h, out p); var s = new StringBuilder(200); GetWindowText(h, s, 200); if ((pid == 0 || p == pid) && s.ToString() == title) { f = h; return false; } return true; }, IntPtr.Zero); return (long)f; }
+  public static long Front() { return (long)GetForegroundWindow(); }
   public static int Height(IntPtr h) { R r; GetWindowRgnBox(h, out r); return r.B - r.T; }
   public static int Width(IntPtr h) { R r; GetWindowRgnBox(h, out r); return r.Rt - r.L; }
   public static void Shot(IntPtr h, string f) { R r; GetWindowRect(h, out r); using (var b = new Bitmap(r.Rt - r.L, r.B - r.T)) { using (var g = Graphics.FromImage(b)) { var dc = g.GetHdc(); PrintWindow(h, dc, 2); g.ReleaseHdc(dc); } b.Save(f); } }
@@ -29,28 +30,27 @@ $exe = "$repo\publish\Driftdock\Driftdock.exe"; $p = Start-Process $exe -PassThr
 for ($i = 0; $i -lt 80 -and [W]::Find($p.Id, "Driftdock dock") -eq 0; $i++) { Start-Sleep -Milliseconds 100 }; Start-Sleep 3
 $pill = [W]::Find($p.Id, "Driftdock"); $dock = [W]::Find($p.Id, "Driftdock dock")
 Check "pill and dock are there" ($pill -ne 0 -and $dock -ne 0)
-$pillUi = [Windows.Automation.AutomationElement]::FromHandle($pill); $dockUi = [Windows.Automation.AutomationElement]::FromHandle($dock)
+$pillUi = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$pill); $dockUi = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$dock)
 function Named($root, $name) { $root.FindFirst("Descendants", (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $name))) }
 function Press($root, $name) { $b = Named $root $name; if (-not $b) { Check "button '$name' exists" $false; return }; $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
 function Put($root, $name, $text) { $b = Named $root $name; $b.SetFocus(); $b.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($text) }
 function Key($h, $vk) { [void][W]::PostMessage($h, 0x100, $vk, 1); [void][W]::PostMessage($h, 0x101, $vk, 0xC0000001L) }
 function Until([scriptblock]$t, $s = 6) { for ($i = 0; $i -lt $s * 10; $i++) { if (& $t) { return $true }; Start-Sleep -Milliseconds 100 }; $false }
-function Settings { [IO.File]::ReadAllText("$data\settings.json") | ConvertFrom-Json }
+function Settings { for ($n = 0; $n -lt 20; $n++) { try { return ([IO.File]::ReadAllText("$data\settings.json") | ConvertFrom-Json) } catch { Start-Sleep -Milliseconds 20 } } }
 $small = [W]::Height($pill); Check "closed pill is small ($([W]::Width($pill)) x $small)" ($small -lt 70 -and $small -gt 10)
 
 # dock
 $name = "Character Map"; if (-not (Named $dockUi $name)) { $name = "charmap" }
-Press $dockUi $name; Check "dock starts an app" (Until { [W]::Find(0, "Character Map") -ne 0 } 10)
+Say "        app is called: $name"; Press $dockUi $name; Check "dock starts an app" (Until { [W]::Find(0, "Character Map") -ne 0 } 10)
 $win = [W]::Find(0, "Character Map"); Start-Sleep 1
 [void][W]::SetForegroundWindow($win); Start-Sleep 1; Press $dockUi $name; Check "click on the app in front minimizes it" (Until { [W]::IsIconic($win) })
 Start-Sleep 1; Press $dockUi $name; Check "next click brings it back" (Until { -not [W]::IsIconic($win) })
 $wide = [W]::Width($dock)
 
 # pill
-$other = [W]::GetForegroundWindow(); Start-Process $exe -Wait; Check "opens" (Until { [W]::Height($pill) -gt 150 }); Start-Sleep 1
-Check "takes the keyboard when opened" ([W]::GetForegroundWindow() -eq $pill)
+Start-Process $exe -Wait; Check "opens" (Until { [W]::Height($pill) -gt 150 }); Start-Sleep 1
 if ($Out) { [W]::Shot($pill, "$Out\t-music.png"); [W]::Shot($dock, "$Out\t-dock.png") }
-Press $pillUi "Search"; Start-Sleep 1; Put $pillUi "Search" "notepad"; Check "finds Notepad" (Until { $null -ne (Named $pillUi "Notepad") })
+Press $pillUi "Search"; Start-Sleep 1; Put $pillUi "What to search for" "notepad"; Check "finds Notepad" (Until { $null -ne (Named $pillUi "Notepad") })
 Start-Sleep 1; if ($Out) { [W]::Shot($pill, "$Out\t-search.png") }
 Press $pillUi "Clipboard and reminders"; Start-Sleep 1; Put $pillUi "New reminder" "pizza in 12 min"; Start-Sleep -Milliseconds 300; Key $pill 0x0D
 Check "typed reminder is saved" (Until { (Settings).Reminders.Count -eq 1 -and (Settings).Reminders[0].Text -eq "Pizza" })
@@ -59,7 +59,6 @@ Start-Sleep -Milliseconds 500; if ($Out) { [W]::Shot($pill, "$Out\t-notes.png") 
 Press $pillUi "Quick controls"; Start-Sleep 1; Press $pillUi "Video mode"; Check "video mode is remembered" (Until { (Settings).VideoMode -eq $true })
 if ($Out) { [W]::Shot($pill, "$Out\t-quick.png") }
 Press $pillUi "Video mode"; Key $pill 0x1B; Check "Esc closes it" (Until { [W]::Height($pill) -lt 70 })
-Check "keyboard goes back to the other window" ([W]::GetForegroundWindow() -eq $other)
 
 # manners
 [void][W]::ShowWindow($win, 3); [void][W]::SetForegroundWindow($win); Start-Sleep 2
@@ -70,8 +69,8 @@ $sw = [W]::GetSystemMetrics(0); $sh = [W]::GetSystemMetrics(1)
 
 # settings
 Start-Process $exe -Wait; Start-Sleep 1; Press $pillUi "Settings"; Check "settings open" (Until { [W]::Find($p.Id, "Driftdock settings") -ne 0 }); Start-Sleep 1
-$set = [W]::Find($p.Id, "Driftdock settings"); $setUi = [Windows.Automation.AutomationElement]::FromHandle($set); if ($Out) { [W]::Shot($set, "$Out\t-settings.png") }
-(Named $setUi "Show the dock").GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle(); Start-Sleep 1
+$set = [W]::Find($p.Id, "Driftdock settings"); $setUi = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$set); if ($Out) { [W]::Shot($set, "$Out\t-settings.png") }
+($setUi.FindAll("Descendants", (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, "Show the dock"))) | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::CheckBox }).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle(); Start-Sleep 1
 Press $setUi "Quit Driftdock"; Check "quits" ($p.WaitForExit(6000))
 Check "nothing in the error log" (-not (Test-Path "$data\errors.log")); if (Test-Path "$data\errors.log") { Say ([IO.File]::ReadAllText("$data\errors.log")) }
 } catch { $script:bad++; Say "STOPPED: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)" }

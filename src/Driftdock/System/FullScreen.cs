@@ -5,9 +5,20 @@ enum Front { Normal, Maximized, FullScreen }
 /// <summary>Whether the window in front is maximized or covers the whole screen. Only asks Windows for its position.</summary>
 static class FullScreen
 {
+    /// <summary>
+    /// The window in front. On a desktop that isn't showing (where the tests run) Windows never names one, so a test copy
+    /// takes the topmost ordinary window instead.
+    /// </summary>
+    public static nint Window()
+    {
+        var f = Native.GetForegroundWindow(); if (f != 0 || !App.Test) return f;
+        Native.EnumWindows((h, _) => { if (!Native.IsWindowVisible(h) || Native.IsIconic(h) || (Native.GetWindowLongW(h, Native.GWL_EXSTYLE) & Native.WS_EX_TOOLWINDOW) != 0 || Native.Title(h).Length == 0) return true; f = h; return false; }, 0);
+        return f;
+    }
+
     public static Front Read()
     {
-        var h = Native.GetForegroundWindow();
+        var h = Window();
         if (h == 0 || h == Native.GetShellWindow() || Native.IsIconic(h)) return Front.Normal;
         Native.GetWindowThreadProcessId(h, out var pid);
         if (pid == Environment.ProcessId || Native.Class(h) is "WorkerW" or "Progman" or "Shell_TrayWnd" or "XamlExplorerHostIslandWindow" or "Windows.UI.Core.CoreWindow" or "ForegroundStaging") return Front.Normal;

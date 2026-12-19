@@ -1,0 +1,59 @@
+<p align="center"><img src="art/driftdock.png" width="128" alt="Driftdock icon"></p>
+
+<h1 align="center">Driftdock</h1>
+<p align="center"><b>A glass pill at the top of your screen and a floating dock at the bottom.</b><br>For Windows 11. Free, open source, and very light.</p>
+
+<p align="center"><a href="../../releases/latest"><b>⬇ Download the installer</b></a></p>
+
+![The open pill with the music tab](docs/screenshots/music.png)
+
+## The pill
+It shows the song that's playing, or the time. Click it, or press **Ctrl + Alt + Space**, and it opens into four tabs:
+
+| | |
+|---|---|
+| **Music** | Cover, title, play, pause and skip, volume, and a wavy line that shows how far the song is. Works with Spotify and any other player Windows knows about. |
+| **Search** | Type to find and open apps and files. Your recent files are there before you type. |
+| **Clipboard and reminders** | The last 25 things you copied, one click to copy again. Type reminders in plain words: *pizza in 12 min*, *call mum at 6pm*. |
+| **Quick controls** | Volume, microphone, speakers, screenshot, lock, sleep and video mode. |
+
+![Clipboard and reminders](docs/screenshots/notes.png)
+
+## The dock
+![The dock](docs/screenshots/dock.png)
+
+Your pinned and open apps. Click to open, switch or minimize, middle-click for another window, right-click for more. It takes the place of the Windows taskbar (you can switch that off), and the small arrow shows the real one for a moment.
+
+**Your taskbar always comes back.** A tiny separate helper waits in the background and shows it again if Driftdock closes or crashes. There's also **Bring back my taskbar** in the Start menu.
+
+## Good manners
+- **Your wallpaper's colours.** The glass matches your wallpaper, live ones like Wallpaper Engine too.
+- **Out of the way.** Both bars leave when a game or video is full screen. Over a maximized window the pill shrinks to a thin line.
+- **Video mode** hides your clipboard, files, reminders and window names while you record.
+- **Light.** At rest it used about 0.01% of the processor on the PC it was made on (a 16-core Ryzen 9 5950X) and about 90 MB of memory.
+- **Private.** Nothing is sent online, except a question to GitHub for the newest version when you press Check now or switch on the daily check. The clipboard list is never saved, and skips what password managers mark as private.
+
+## Installing
+1. Download `Driftdock-Setup-x.y.z.exe` from [Releases](../../releases/latest). Everything it needs is included, and it needs no admin rights.
+2. Windows may say **"Windows protected your PC"**. That happens with any app without a paid signing certificate: click **More info**, then **Run anyway**.
+
+**Updating:** open Settings (the gear in the pill) and press **Check now**, then **Download and install**.
+
+**Check the download (optional):** the release also has a `.sha256.txt` file. In the folder with your download, run `Get-FileHash .\Driftdock-Setup-x.y.z.exe` in PowerShell and compare.
+
+## Good to know
+- It uses your main screen only.
+- It can't show unread counts on icons: Windows gives other apps no dependable way to read them.
+- Reminders wait while something is full screen, and show up right after.
+
+## Building it yourself
+Needs the .NET 10 SDK and Inno Setup 6.
+```powershell
+dotnet test tests\Driftdock.Tests
+powershell -ExecutionPolicy Bypass -File tests\ui\run.ps1             # clicks through the app on an invisible desktop (publish first)
+powershell -ExecutionPolicy Bypass -File tools\build-installer.ps1    # makes dist\Driftdock-Setup-*.exe
+```
+Made with C# and WPF. Windows' own compositor draws and animates the glass, which is why it costs almost nothing. How it was planned: [docs/design.md](docs/design.md). What changed: [CHANGELOG.md](CHANGELOG.md).
+
+## License
+[MIT](LICENSE). Found a security problem? See [SECURITY.md](SECURITY.md).

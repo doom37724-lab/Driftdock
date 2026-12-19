@@ -61,7 +61,7 @@ static class Search
         var parts = name.Split([' ', '-', '_', '.', ':'], StringSplitOptions.RemoveEmptyEntries);
         if (parts.Any(p => p.StartsWith(q, I))) return 3;
         if (q.Length > 1 && new string(parts.Select(p => p[0]).ToArray()).StartsWith(q, I)) return 2;
-        return name.Contains(q, I) ? 1 : 0;
+        return q.Length > 2 && name.Contains(q, I) ? 1 : 0;   // two letters are inside almost everything
     }
 
     /// <summary>The words as Windows Search wants them. Only letters, digits and _ get through, so nothing typed can change the question.</summary>

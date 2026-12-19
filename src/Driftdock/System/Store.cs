@@ -58,7 +58,9 @@ public sealed class Store
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
             File.WriteAllText(_file + ".new", JsonSerializer.Serialize(Now, Json));
-            File.Move(_file + ".new", _file, true);
+            for (int i = 0; ; i++)
+                try { File.Move(_file + ".new", _file, true); break; }
+                catch (Exception ex) when (i < 10 && (ex is IOException || ex is UnauthorizedAccessException)) { Thread.Sleep(15); }   // a backup or virus scanner has it open for a moment
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Write("Could not save settings", ex); }
         Changed?.Invoke();

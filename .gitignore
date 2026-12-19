@@ -6,3 +6,4 @@ dist/
 *.user
 *.log
 docs/private-screenshots/
+art/options.png

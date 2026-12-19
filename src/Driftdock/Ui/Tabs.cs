@@ -99,7 +99,7 @@ sealed class SearchTab(App app) : Tab(app)
 
     protected override FrameworkElement Build()
     {
-        System.Windows.Automation.AutomationProperties.SetName(_box, "Search");
+        System.Windows.Automation.AutomationProperties.SetName(_box, "What to search for");
         var field = new Grid(); field.Children.Add(_box);
         var i = Make.Icon("\uE721", 15, "Soft"); i.HorizontalAlignment = HorizontalAlignment.Left; i.Margin = new(13, 0, 0, 0); i.IsHitTestVisible = false; field.Children.Add(i);
         _head.Margin = new(6, 10, 0, 4);

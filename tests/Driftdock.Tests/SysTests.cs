@@ -101,6 +101,12 @@ public class StoreTests : IDisposable
     public void Dispose() => Directory.Delete(_d, true);
     [Fact] public void Remembers() { new Store(_d).Set(s => s with { VideoMode = true, Reminders = [new(Guid.NewGuid(), "x", DateTime.Now)] }); var b = new Store(_d).Now; Assert.True(b.VideoMode); Assert.Single(b.Reminders); }
     [Fact] public void BrokenFileIsKeptAside() { File.WriteAllText(_d + "/settings.json", "{oops"); Assert.True(new Store(_d).Now.DockOn); Assert.True(File.Exists(_d + "/settings.json.broken")); }
+    [Fact] public async Task WaitsWhenSomethingElseReadsTheFile()
+    {
+        var s = new Store(_d); s.Set(x => x with { VideoMode = true });
+        var open = new FileStream(_d + "/settings.json", FileMode.Open, FileAccess.Read, FileShare.Read); var let = Task.Run(async () => { await Task.Delay(50); open.Dispose(); });
+        s.Set(x => x with { DockOn = false }); await let; Assert.False(new Store(_d).Now.DockOn);
+    }
     [Fact] public void EmptyWordsInTheFile() { File.WriteAllText(_d + "/settings.json", "{\"Reminders\":null}"); Assert.Empty(new Store(_d).Now.Reminders); }
 }
 
