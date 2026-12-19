@@ -12,7 +12,7 @@ Every version on GitHub is listed here, newest first. Downloads are on the [Rele
 - **A closer match to your wallpaper:** the glass now uses two of its colours, gets stronger with strong pictures, and picks up the faint colours in nearly grey ones. A new live wallpaper is noticed within a minute.
 
 ### Fixed
-- The Windows taskbar no longer shows for a blink when Start opens.
+- The Windows taskbar is now see-through as well as hidden, so it shouldn't flash when Start opens.
 
 ## 0.1.0
 
