@@ -1,0 +1,86 @@
+using System.IO;
+using System.Text.Json;
+
+namespace Driftdock.Sys;
+
+public sealed record Pin(string Name, string Target);
+public sealed record Reminder(Guid Id, string Text, DateTime Due);
+
+public sealed record Settings
+{
+    public bool DockOn { get; init; } = true;
+    public bool HideTaskbar { get; init; } = true;
+    public bool TuckOverMaximized { get; init; } = true;
+    public bool UseWindowsAccent { get; init; }
+    public bool ClipboardOn { get; init; } = true;
+    public bool VideoMode { get; init; }
+    public bool DailyUpdateCheck { get; init; }
+    public DateTime? LastUpdateCheck { get; init; }
+    /// <summary>The shortcut that opens the pill: Windows' modifier bits (1 Alt, 2 Ctrl, 4 Shift) and a key code.</summary>
+    public int HotkeyMods { get; init; } = 3;
+    public int HotkeyKey { get; init; } = 0x20;
+    public List<Pin>? Pins { get; init; }
+    public List<Reminder> Reminders { get; init; } = [];
+}
+
+/// <summary>Settings and reminders in one small file. Written to a side file first, so a crash can't leave half a file.</summary>
+public sealed class Store
+{
+    public static string Folder { get; } = Environment.GetEnvironmentVariable("DRIFTDOCK_DATA") is { Length: > 0 } test ? test
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Driftdock");
+    static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+
+    readonly string _file;
+    public Settings Now { get; private set; }
+    public event Action? Changed;
+
+    public Store(string? folder = null) { _file = Path.Combine(folder ?? Folder, "settings.json"); Now = Read(); }
+
+    Settings Read()
+    {
+        try
+        {
+            if (!File.Exists(_file)) return new();
+            var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(_file)) ?? new();
+            return s with { Reminders = s.Reminders ?? [] };
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            try { File.Copy(_file, _file + ".broken", true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            return new();
+        }
+    }
+
+    public void Set(Func<Settings, Settings> change)
+    {
+        Now = change(Now);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
+            File.WriteAllText(_file + ".new", JsonSerializer.Serialize(Now, Json));
+            File.Move(_file + ".new", _file, true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Write("Could not save settings", ex); }
+        Changed?.Invoke();
+    }
+}
+
+/// <summary>A short error log on this PC only. Holds what went wrong, never clipboard text or file names.</summary>
+public static class Log
+{
+    static readonly object Gate = new();
+    public static void Write(string what, Exception? ex = null)
+    {
+        try
+        {
+            lock (Gate)
+            {
+                Directory.CreateDirectory(Store.Folder);
+                var f = Path.Combine(Store.Folder, "errors.log");
+                if (File.Exists(f) && new FileInfo(f).Length > 200_000) File.Move(f, f + ".old", true);
+                File.AppendAllText(f, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {what}{(ex is null ? "" : $": {ex.GetType().Name} 0x{ex.HResult:X8}\n{ex.StackTrace}")}\n");
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+}

@@ -1,0 +1,109 @@
+using System.Data.OleDb;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.CSharp.RuntimeBinder;
+
+namespace Driftdock.Sys;
+
+sealed record Found(string Name, string Where, string Target, bool IsApp);
+
+/// <summary>Finds apps, recent files and files, using the list Windows Search already keeps. Driftdock itself never scans your drives.</summary>
+static class Search
+{
+    static volatile List<Found> _apps = []; static DateTime _read;
+    static readonly object Gate = new();
+
+    public static string? NameOf(string target) => _apps.Find(a => AppWindows.Same(a.Target, target))?.Name;
+
+    /// <summary>Windows' app list wants a thread of its own kind (STA).</summary>
+    static Task<T> Sta<T>(Func<T> work)
+    {
+        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var t = new Thread(() => { try { done.SetResult(work()); } catch (Exception ex) { done.SetException(ex); } }) { IsBackground = true };
+        t.SetApartmentState(ApartmentState.STA); t.Start(); return done.Task;
+    }
+
+    public static Task LoadApps() => Sta(() =>
+    {
+        lock (Gate)
+        {
+            if (DateTime.UtcNow - _read < TimeSpan.FromMinutes(10)) return 0;
+            var list = new List<Found>();
+            try
+            {
+                dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")!)!;
+                foreach (dynamic i in shell.NameSpace("shell:AppsFolder").Items())
+                {
+                    string name = i.Name, path = i.Path;
+                    if (path.StartsWith("http", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Uninstall", StringComparison.OrdinalIgnoreCase)) continue;
+                    list.Add(new(name, "App", @"shell:AppsFolder\" + path, true));
+                }
+            }
+            catch (Exception ex) when (ex is COMException or RuntimeBinderException) { Log.Write("Could not read the list of apps", ex); }
+            _apps = list; _read = DateTime.UtcNow; return 0;
+        }
+    });
+
+    public static List<Found> Apps(string words) => Rank(_apps, words).Take(5).ToList();
+
+    /// <summary>Best first: the name starts with it, then a word starts with it, then its initials, then it's somewhere inside.</summary>
+    internal static IEnumerable<Found> Rank(IEnumerable<Found> all, string words)
+    {
+        words = words.Trim();
+        if (words.Length == 0) return [];
+        return all.Select(a => (a, s: Score(a.Name, words))).Where(x => x.s > 0).OrderByDescending(x => x.s).ThenBy(x => x.a.Name.Length).ThenBy(x => x.a.Name).Select(x => x.a);
+    }
+    static int Score(string name, string q)
+    {
+        const StringComparison I = StringComparison.CurrentCultureIgnoreCase;
+        if (name.Equals(q, I)) return 5;
+        if (name.StartsWith(q, I)) return 4;
+        var parts = name.Split([' ', '-', '_', '.', ':'], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Any(p => p.StartsWith(q, I))) return 3;
+        if (q.Length > 1 && new string(parts.Select(p => p[0]).ToArray()).StartsWith(q, I)) return 2;
+        return name.Contains(q, I) ? 1 : 0;
+    }
+
+    /// <summary>The words as Windows Search wants them. Only letters, digits and _ get through, so nothing typed can change the question.</summary>
+    internal static string? Query(string words)
+    {
+        var parts = words.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(w => new string(w.Where(c => char.IsLetterOrDigit(c) || c is '_').ToArray())).Where(w => w.Length > 0).Take(6).ToList();
+        if (parts.Count == 0) return null;
+        return "SELECT TOP 10 System.ItemNameDisplay, System.ItemPathDisplay FROM SYSTEMINDEX WHERE SCOPE='file:' AND System.ItemType <> '.lnk' AND "
+            + string.Join(" AND ", parts.Select(p => $"CONTAINS(System.FileName, '\"{p}*\"')")) + " ORDER BY System.DateModified DESC";
+    }
+
+    public static Task<List<Found>> Files(string words) => Sta(() =>
+    {
+        var list = new List<Found>();
+        if (Query(words) is not { } sql) return list;
+        try
+        {
+            using var c = new OleDbConnection("Provider=Search.CollatorDSO;Extended Properties='Application=Windows'"); c.Open();
+            using var cmd = new OleDbCommand(sql, c) { CommandTimeout = 4 };
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) if (r[0] is string n && r[1] is string p) list.Add(new(n, Path.GetDirectoryName(p) ?? "", p, false));
+        }
+        catch (Exception ex) when (ex is OleDbException or InvalidOperationException or COMException) { }   // Windows Search is switched off
+        return list;
+    });
+
+    /// <summary>The files Windows lists as opened lately, newest first. Files that are gone or on network drives are left out.</summary>
+    public static Task<List<Found>> Recent(int most) => Sta(() =>
+    {
+        var list = new List<Found>();
+        try
+        {
+            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+            foreach (var l in new DirectoryInfo(Environment.GetFolderPath(Environment.SpecialFolder.Recent)).EnumerateFiles("*.lnk").OrderByDescending(f => f.LastWriteTimeUtc).Take(60))
+            {
+                string t = shell.CreateShortcut(l.FullName).TargetPath;
+                if (string.IsNullOrEmpty(t) || t.StartsWith(@"\\") || !File.Exists(t) || list.Exists(x => AppWindows.Same(x.Target, t))) continue;
+                list.Add(new(Path.GetFileName(t), Path.GetDirectoryName(t) ?? "", t, false));
+                if (list.Count == most) break;
+            }
+        }
+        catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException or RuntimeBinderException) { }
+        return list;
+    });
+}

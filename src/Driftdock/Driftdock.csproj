@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <SelfContained>false</SelfContained>
+    <AssemblyName>Driftdock</AssemblyName>
+    <RootNamespace>Driftdock</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.Data.OleDb" Version="10.0.0" />
+    <InternalsVisibleTo Include="Driftdock.Tests" />
+  </ItemGroup>
+</Project>

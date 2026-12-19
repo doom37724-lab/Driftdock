@@ -1,0 +1,21 @@
+<Project>
+  <!-- One version number for the app and the guard. The installer reads it from here. -->
+  <PropertyGroup>
+    <Version>0.1.0</Version>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.22000.0</SupportedOSPlatformVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <StartupHookSupport>false</StartupHookSupport>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <Company>Driftdock</Company>
+  </PropertyGroup>
+  <!-- The released files must not carry the folder names of the PC they were built on -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <PathMap>$(MSBuildThisFileDirectory)=/Driftdock/src/</PathMap>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+</Project>

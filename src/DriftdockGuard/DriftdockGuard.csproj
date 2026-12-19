@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <SelfContained>false</SelfContained>
+    <RootNamespace>Driftdock.Guard</RootNamespace>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Driftdock\System\Native.cs;..\Driftdock\System\Taskbar.cs" />
+  </ItemGroup>
+</Project>

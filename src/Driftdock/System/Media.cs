@@ -1,0 +1,105 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Windows.Media.Control;
+using Session = Windows.Media.Control.GlobalSystemMediaTransportControlsSession;
+using Manager = Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager;
+
+namespace Driftdock.Sys;
+
+sealed record Song(string Title, string Artist, bool Playing, TimeSpan Length, TimeSpan At, DateTimeOffset AtTime, bool CanSeek)
+{
+    /// <summary>Players only report now and then where they are, so count on from the last report.</summary>
+    public TimeSpan Position(DateTimeOffset now)
+    {
+        var p = Playing ? At + (now - AtTime) : At;
+        return p < TimeSpan.Zero ? TimeSpan.Zero : Length > TimeSpan.Zero && p > Length ? Length : p;
+    }
+}
+
+/// <summary>What Windows says is playing now, in Spotify or any other player. Windows tells us when it changes; nothing is polled.</summary>
+sealed class Media(Dispatcher ui)
+{
+    Manager? _all; Session? _one; int _turn;
+    public Song? Now { get; private set; }
+    public BitmapSource? Cover { get; private set; }
+    public event Action? Changed;
+
+    public async void Start()
+    {
+        try
+        {
+            _all = await Manager.RequestAsync();
+            _all.CurrentSessionChanged += (_, _) => Later(Pick);
+            _all.SessionsChanged += (_, _) => Later(Pick);
+            Pick();
+        }
+        catch (Exception ex) { Log.Write("Now playing is not available", ex); }
+    }
+
+    void Later(Action a) => ui.BeginInvoke(a, DispatcherPriority.Background);
+
+    void Pick()
+    {
+        Session? s = null;
+        try { s = _all?.GetCurrentSession(); } catch (COMException) { }
+        if (_one is not null) { _one.MediaPropertiesChanged -= OnProps; _one.PlaybackInfoChanged -= OnPlay; _one.TimelinePropertiesChanged -= OnTime; }
+        _one = s;
+        if (s is null) { _turn++; Now = null; Cover = null; Changed?.Invoke(); return; }
+        s.MediaPropertiesChanged += OnProps; s.PlaybackInfoChanged += OnPlay; s.TimelinePropertiesChanged += OnTime;
+        Load(s);
+    }
+    void OnProps(Session s, MediaPropertiesChangedEventArgs e) => Later(() => { if (s == _one) Load(s); });
+    void OnPlay(Session s, PlaybackInfoChangedEventArgs e) => Later(() => Times(s));
+    void OnTime(Session s, TimelinePropertiesChangedEventArgs e) => Later(() => Times(s));
+
+    async void Load(Session s)
+    {
+        int turn = ++_turn;
+        try
+        {
+            var p = await s.TryGetMediaPropertiesAsync();
+            if (turn != _turn) return;   // a newer song came in while we waited
+            bool same = Now is not null && Now.Title == p.Title && Now.Artist == p.Artist;
+            Now = new(p.Title ?? "", p.Artist ?? "", false, default, default, default, false);
+            if (!same) Cover = null;
+            Times(s);
+            if (p.Thumbnail is null) return;
+            using var stream = await p.Thumbnail.OpenReadAsync();
+            using var copy = new MemoryStream();
+            await stream.AsStreamForRead().CopyToAsync(copy); copy.Position = 0;
+            if (turn != _turn || copy.Length == 0) return;
+            var img = new BitmapImage();
+            img.BeginInit(); img.CacheOption = BitmapCacheOption.OnLoad; img.DecodePixelWidth = 200; img.StreamSource = copy; img.EndInit(); img.Freeze();
+            Cover = img; Changed?.Invoke();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { if (turn == _turn) Changed?.Invoke(); }   // the player closed, or sent a broken picture
+    }
+
+    void Times(Session s)
+    {
+        if (s != _one || Now is null) return;
+        try
+        {
+            var i = s.GetPlaybackInfo(); var t = s.GetTimelineProperties();
+            Now = Now with
+            {
+                Playing = i.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing,
+                Length = t.EndTime - t.StartTime, At = t.Position - t.StartTime, AtTime = t.LastUpdatedTime,
+                CanSeek = i.Controls.IsPlaybackPositionEnabled,
+            };
+        }
+        catch (COMException) { Now = null; }
+        Changed?.Invoke();
+    }
+
+    async void Try(Func<Session, Windows.Foundation.IAsyncOperation<bool>> ask)
+    {
+        try { if (_one is not null) await ask(_one); } catch (COMException) { }
+    }
+    public void Toggle() => Try(s => s.TryTogglePlayPauseAsync());
+    public void Next() => Try(s => s.TrySkipNextAsync());
+    public void Previous() => Try(s => s.TrySkipPreviousAsync());
+    public void Seek(TimeSpan to) => Try(s => s.TryChangePlaybackPositionAsync(to.Ticks));
+}
