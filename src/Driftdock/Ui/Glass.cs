@@ -33,7 +33,7 @@ sealed class Glass : IDisposable
     readonly Compositor _c = Shared();
     readonly DesktopWindowTarget _target;
     readonly CompositionRoundedRectangleGeometry _clip, _edgeShape;
-    readonly CompositionColorBrush _tint;
+    readonly CompositionColorGradientStop _left, _right;
     readonly ContainerVisual _body;
     readonly CompositionColorGradientStop _edgeTop, _edgeBottom;
 
@@ -56,7 +56,8 @@ sealed class Glass : IDisposable
         _body.Clip = _c.CreateGeometricClip(_clip);
 
         var blur = _c.CreateSpriteVisual(); blur.RelativeSizeAdjustment = Vector2.One; blur.Brush = _c.CreateHostBackdropBrush();
-        var tint = _c.CreateSpriteVisual(); tint.RelativeSizeAdjustment = Vector2.One; tint.Brush = _tint = _c.CreateColorBrush(Color.FromArgb(170, 14, 18, 34));
+        var tint = _c.CreateSpriteVisual(); tint.RelativeSizeAdjustment = Vector2.One; var wash = _c.CreateLinearGradientBrush(); wash.StartPoint = new(0, 0); wash.EndPoint = new(1, 0); tint.Brush = wash;
+        wash.ColorStops.Add(_left = _c.CreateColorGradientStop(0, Color.FromArgb(170, 15, 17, 22))); wash.ColorStops.Add(_right = _c.CreateColorGradientStop(1, Color.FromArgb(170, 15, 17, 22)));
         _body.Children.InsertAtTop(blur); _body.Children.InsertAtTop(tint);
 
         // a thin bright edge, stronger at the top, like light on glass
@@ -72,12 +73,26 @@ sealed class Glass : IDisposable
         _target.Root = root;
     }
 
-    public void Tint(Color c) => _tint.Color = c;
+    /// <summary>The colour wash over the blur, from the left edge of what you see to the right edge. Changes fade in.</summary>
+    public void Tint(Color left, Color right) { Fade(_left, left); Fade(_right, right); }
+    void Fade(CompositionColorGradientStop s, Color to) { var a = _c.CreateColorKeyFrameAnimation(); a.Duration = TimeSpan.FromMilliseconds(450); a.InsertKeyFrame(1, to); s.StartAnimation("Color", a); }
+    /// <summary>Keeps the whole gradient inside the visible part; the glass window itself is much wider.</summary>
+    void Spread(float x, float w, float all, TimeSpan time)
+    {
+        if (all <= 0) return;
+        Move(_left, x / all); Move(_right, (x + w) / all);
+        void Move(CompositionColorGradientStop s, float to)
+        {
+            if (time <= TimeSpan.Zero) { s.StopAnimation("Offset"); s.Offset = to; return; }
+            var a = _c.CreateScalarKeyFrameAnimation(); a.Duration = time; a.InsertKeyFrame(1, to, _c.CreateCubicBezierEasingFunction(new(.2f, .9f), new(.25f, 1f))); s.StartAnimation("Offset", a);
+        }
+    }
     public void Edge(Color top, Color bottom) { _edgeTop.Color = top; _edgeBottom.Color = bottom; }
 
     /// <summary>Moves the glass to a new place and size (in real pixels). Zero time means at once.</summary>
-    public void Shape(float x, float y, float w, float h, float radius, TimeSpan time)
+    public void Shape(float x, float y, float w, float h, float radius, float all, TimeSpan time)
     {
+        Spread(x, w, all, time);
         var r = new Vector2(Math.Min(radius, Math.Min(w, h) / 2));
         Go(_clip, new(x, y), new(w, h), r, time);
         Go(_edgeShape, new(x + .6f, y + .6f), new(w - 1.2f, h - 1.2f), r - new Vector2(.6f), time);

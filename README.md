@@ -27,11 +27,13 @@ Your pinned and open apps. Click to open, switch or minimize, middle-click for a
 **Your taskbar always comes back.** A tiny separate helper waits in the background and shows it again if Driftdock closes or crashes. There's also **Bring back my taskbar** in the Start menu.
 
 ## Good manners
-- **Your wallpaper's colours.** The glass matches your wallpaper, live ones like Wallpaper Engine too.
+- **Your colours.** The glass matches your wallpaper, live ones like Wallpaper Engine too. Or pick your own gradient in Settings.
 - **Out of the way.** Both bars leave when a game or video is full screen. Over a maximized window the pill shrinks to a thin line.
 - **Video mode** hides your clipboard, files, reminders and window names while you record.
 - **Light.** At rest it used about 0.01% of the processor on the PC it was made on (a 16-core Ryzen 9 5950X) and about 90 MB of memory.
 - **Private.** Nothing is sent online, except a question to GitHub for the newest version when you press Check now or switch on the daily check. The clipboard list is never saved, and skips what password managers mark as private.
+
+![Your own gradient](docs/screenshots/own-colours.png)
 
 ## Installing
 1. Download `Driftdock-Setup-x.y.z.exe` from [Releases](../../releases/latest). Everything it needs is included, and it needs no admin rights.

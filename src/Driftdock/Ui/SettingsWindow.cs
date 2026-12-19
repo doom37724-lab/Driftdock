@@ -14,7 +14,7 @@ sealed class SettingsWindow : Window
 
     public SettingsWindow(App app)
     {
-        _app = app; Title = "Driftdock settings"; Width = 560; Height = 690; MinWidth = 460; MinHeight = 400; WindowStartupLocation = WindowStartupLocation.CenterScreen; Background = new SolidColorBrush(Color.FromRgb(22, 24, 29));
+        _app = app; Title = "Driftdock settings"; Width = 600; Height = Math.Min(900, SystemParameters.WorkArea.Height - 40); MinWidth = 460; MinHeight = 400; WindowStartupLocation = WindowStartupLocation.CenterScreen; Background = new SolidColorBrush(Color.FromRgb(22, 24, 29));
         SourceInitialized += (_, _) => { int on = 1; Native.DwmSetWindowAttribute(new WindowInteropHelper(this).Handle, 20, ref on, 4); };
         var top = Make.Text("Settings", 24, bold: true); top.Margin = new(0, 12, 0, 6); _rows.Children.Add(top); var s = app.Store.Now;
 
@@ -25,7 +25,7 @@ sealed class SettingsWindow : Window
         Switch("Shrink over maximized windows", "Leaves room for browser tabs. Move the mouse to the top to get the pill back.", s.TuckOverMaximized, v => app.Store.Set(x => x with { TuckOverMaximized = v }));
         Row("Shortcut", "Click the box and press the keys you want. Needs Ctrl or Alt.", Hotkey());
         Head("Look");
-        Switch("Use the Windows accent colour", "Off: the glass takes its colour from your wallpaper, live wallpapers too.", s.UseWindowsAccent, v => app.Store.Set(x => x with { UseWindowsAccent = v }));
+        Colours();
         Head("Privacy");
         Switch("Remember what I copy", "Kept in memory only, and forgotten when Driftdock closes. Passwords that a password manager marks as private are never kept.", s.ClipboardOn, v => app.Store.Set(x => x with { ClipboardOn = v }));
         Switch("Video mode", "Hides your clipboard, files, reminders and window names while you record.", s.VideoMode, v => app.Store.Set(x => x with { VideoMode = v }));
@@ -50,6 +50,29 @@ sealed class SettingsWindow : Window
     {
         var c = new CheckBox { IsChecked = on, Cursor = Cursors.Hand }; System.Windows.Automation.AutomationProperties.SetName(c, title);
         c.Click += (_, _) => set(c.IsChecked == true); Row(title, about, c);
+    }
+
+    static readonly (string name, string left, string right)[] Ready =
+        [("Lagoon", "#1C96AC", "#5B3FA8"), ("Dusk", "#F0743E", "#8E2C8C"), ("Ember", "#E0252E", "#F08A24"), ("Aurora", "#14B87A", "#2C6BE0"), ("Grape", "#7A35E8", "#D83A9C"), ("Gold", "#E0A21E", "#A8482A"), ("Rose", "#F0608C", "#F0A070"), ("Graphite", "#6A7080", "#2A2E38")];
+
+    /// <summary>Where the colours come from, ready-made gradients, and two colours of your own. Every change shows at once.</summary>
+    void Colours()
+    {
+        var modes = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 8, 0, 10) }; var own = new StackPanel(); var marks = new List<(Look look, Button b)>(); var ready = new WrapPanel { Margin = new(0, 0, 0, 8) };
+        foreach (var (look, name) in new[] { (Look.Wallpaper, "My wallpaper"), (Look.Windows, "Windows accent"), (Look.Own, "My own") })
+        {
+            var b = Make.Button(Make.Text(name, 13), name, () => { _app.Store.Set(x => x with { Colours = look }); Mark(); }, false); b.Padding = new(14, 8, 14, 8); b.Margin = new(0, 0, 8, 0); modes.Children.Add(b); marks.Add((look, b));
+        }
+        var left = new Picker("Left", _app.Store.Now.ColourLeft); var right = new Picker("Right", _app.Store.Now.ColourRight);
+        left.Picked += c => Set(c, right.Colour); right.Picked += c => Set(left.Colour, c);
+        foreach (var (name, l, r) in Ready)
+        {
+            var chip = new Border { Width = 54, Height = 30, CornerRadius = new(9), Background = new LinearGradientBrush((Color)ColorConverter.ConvertFromString(l), (Color)ColorConverter.ConvertFromString(r), 0) };
+            var b = Make.Button(chip, name, () => { left.Show(l); right.Show(r); Set(l, r); }); b.Padding = new(3); ready.Children.Add(b);
+        }
+        own.Children.Add(ready); own.Children.Add(left); own.Children.Add(right); _rows.Children.Add(modes); _rows.Children.Add(own); Mark();
+        void Set(string l, string r) => _app.Store.Set(x => x with { Colours = Look.Own, ColourLeft = l, ColourRight = r });
+        void Mark() { var now = _app.Store.Now.Colours; foreach (var (look, b) in marks) b.Background = look == now ? new SolidColorBrush(Color.FromArgb(72, 255, 255, 255)) : Make.Brush("Field"); own.Visibility = now == Look.Own ? Visibility.Visible : Visibility.Collapsed; }
     }
 
     TextBox Hotkey()

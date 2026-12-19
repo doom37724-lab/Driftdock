@@ -21,9 +21,7 @@ sealed class DockWindow : GlassWindow
     public DockWindow(App app)
     {
         _app = app; Title = "Driftdock dock";
-        var start = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Width = 21, Height = 21 };
-        for (int i = 0; i < 4; i++) { var t = new Border { CornerRadius = new(2.5), Margin = new(1.2) }; t.SetResourceReference(Border.BackgroundProperty, "Accent"); start.Children.Add(t); }
-        var s = Make.Button(start, "Start", () => Native.Press(0x5B)); s.Width = 42; s.Height = 42; _bar.Children.Add(s);
+        var s = Make.Button(StartTiles(out var bounce), "Start", () => { bounce(); Native.Press(0x5B); }); s.Width = 42; s.Height = 42; _bar.Children.Add(s);
         _bar.Children.Add(Tool("\uE721", "Search", () => app.Pill.Open(1), 17)); _bar.Children.Add(_apps); _bar.Children.Add(Line());
         _bar.Children.Add(Tool("\uE70E", "Show the Windows taskbar for a moment", app.PeekTaskbar, 11, 28));
         var mic = Make.Button(_mic, "Microphone on or off", app.ToggleMic); mic.Width = 34; mic.Height = 40; _bar.Children.Add(mic);
@@ -36,6 +34,32 @@ sealed class DockWindow : GlassWindow
     }
 
     Button Tool(string glyph, string name, Action click, double size, double width = 42) { var b = Make.Button(Make.Icon(glyph, size), name, click); b.Width = width; b.Height = 42; return b; }
+    /// <summary>Four tiles in the gradient. On a click they draw together and spring back out, one after the other.</summary>
+    static UIElement StartTiles(out Action bounce)
+    {
+        var g = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Width = 21, Height = 21 }; var all = new List<(TranslateTransform go, ScaleTransform size, int i)>();
+        for (int i = 0; i < 4; i++)
+        {
+            var go = new TranslateTransform(); var size = new ScaleTransform(); var both = new TransformGroup(); both.Children.Add(size); both.Children.Add(go);
+            var t = new Border { CornerRadius = new(2.6), Margin = new(1.2), RenderTransformOrigin = new(.5, .5), RenderTransform = both }; t.SetResourceReference(Border.BackgroundProperty, "Tile" + i); g.Children.Add(t); all.Add((go, size, i));
+        }
+        bounce = () =>
+        {
+            foreach (var (go, size, i) in all)
+            {
+                var wait = TimeSpan.FromMilliseconds(new[] { 0, 28, 84, 56 }[i]);   // clockwise
+                go.BeginAnimation(TranslateTransform.XProperty, Spring(0, i % 2 == 0 ? 2.6 : -2.6, 0, wait)); go.BeginAnimation(TranslateTransform.YProperty, Spring(0, i < 2 ? 2.6 : -2.6, 0, wait));
+                size.BeginAnimation(ScaleTransform.ScaleXProperty, Spring(1, .74, 1, wait)); size.BeginAnimation(ScaleTransform.ScaleYProperty, Spring(1, .74, 1, wait));
+            }
+        };
+        return g;
+        static DoubleAnimationUsingKeyFrames Spring(double from, double mid, double to, TimeSpan wait)
+        {
+            var a = new DoubleAnimationUsingKeyFrames { BeginTime = wait };
+            a.KeyFrames.Add(new EasingDoubleKeyFrame(from, TimeSpan.Zero)); a.KeyFrames.Add(new EasingDoubleKeyFrame(mid, TimeSpan.FromMilliseconds(110), new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+            a.KeyFrames.Add(new EasingDoubleKeyFrame(to, TimeSpan.FromMilliseconds(420), new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = .9 })); return a;
+        }
+    }
     static Border Line() => new() { Width = 1, Height = 22, Background = Make.Brush("Hover"), Margin = new(7, 0, 5, 0) };
     /// <summary>How much of the bottom of the screen the dock needs, in real pixels.</summary>
     public int Strip => (int)Math.Ceiling((BarH + Gap * 2) * Scale);

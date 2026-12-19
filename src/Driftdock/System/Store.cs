@@ -6,12 +6,18 @@ namespace Driftdock.Sys;
 public sealed record Pin(string Name, string Target);
 public sealed record Reminder(Guid Id, string Text, DateTime Due);
 
+/// <summary>Where the colours come from.</summary>
+public enum Look { Wallpaper, Windows, Own }
+
 public sealed record Settings
 {
     public bool DockOn { get; init; } = true;
     public bool HideTaskbar { get; init; } = true;
     public bool TuckOverMaximized { get; init; } = true;
-    public bool UseWindowsAccent { get; init; }
+    public Look Colours { get; init; }
+    /// <summary>The owner's own gradient, like "#F05C62".</summary>
+    public string ColourLeft { get; init; } = "#1C96AC";
+    public string ColourRight { get; init; } = "#5B3FA8";
     public bool ClipboardOn { get; init; } = true;
     public bool VideoMode { get; init; }
     public bool DailyUpdateCheck { get; init; }
@@ -28,7 +34,7 @@ public sealed class Store
 {
     public static string Folder { get; } = Environment.GetEnvironmentVariable("DRIFTDOCK_DATA") is { Length: > 0 } test ? test
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Driftdock");
-    static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+    static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
 
     readonly string _file;
     public Settings Now { get; private set; }
@@ -41,7 +47,7 @@ public sealed class Store
         try
         {
             if (!File.Exists(_file)) return new();
-            var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(_file)) ?? new();
+            var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(_file), Json) ?? new();
             return s with { Reminders = s.Reminders ?? [] };
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
@@ -53,7 +59,11 @@ public sealed class Store
 
     public void Set(Func<Settings, Settings> change)
     {
-        Now = change(Now);
+        Now = change(Now); Save(); Changed?.Invoke();
+    }
+
+    void Save()
+    {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
@@ -63,7 +73,6 @@ public sealed class Store
                 catch (Exception ex) when (i < 10 && (ex is IOException || ex is UnauthorizedAccessException)) { Thread.Sleep(15); }   // a backup or virus scanner has it open for a moment
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Write("Could not save settings", ex); }
-        Changed?.Invoke();
     }
 }
 

@@ -3,16 +3,16 @@
 $ErrorActionPreference = "Stop"; $repo = Split-Path $PSScriptRoot -Parent
 if (& "$PSScriptRoot\busy.ps1") { "Something is full screen: not now."; exit 1 }
 if (Get-Process Driftdock, DriftdockGuard -ErrorAction SilentlyContinue) { "Driftdock is already running: not now."; exit 1 }
-Add-Type 'using System; using System.Runtime.InteropServices; public static class T { [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string a, string b); [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h); public static bool Bar() { return IsWindowVisible(FindWindow("Shell_TrayWnd", null)); } }'
+Add-Type 'using System; using System.Runtime.InteropServices; public static class T { [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string a, string b); [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr GetProp(IntPtr h, string n); [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i); public static int Style() { return GetWindowLong(FindWindow("Shell_TrayWnd", null), -20); } public static bool Bar() { var h = FindWindow("Shell_TrayWnd", null); return IsWindowVisible(h) && GetProp(h, "Driftdock.SeeThrough") == IntPtr.Zero; } }'
 Add-Type -AssemblyName System.Windows.Forms
 function Area { [T]::Bar() | Out-Null; [Windows.Forms.SystemInformation]::WorkingArea.Height }
-$env:DRIFTDOCK_DATA = Join-Path ([IO.Path]::GetTempPath()) "driftdock-crash-test"; $exe = "$repo\publish\Driftdock\Driftdock.exe"; $before = Area; $fail = 0
+$env:DRIFTDOCK_DATA = Join-Path ([IO.Path]::GetTempPath()) "driftdock-crash-test"; $exe = "$repo\publish\Driftdock\Driftdock.exe"; $before = Area; $style = [T]::Style(); $fail = 0
 "Before: taskbar visible $([T]::Bar()), room for windows $before"
 function Try-End($name, [scriptblock]$end, $wait = 0) {
   $p = Start-Process $exe -PassThru; for ($i = 0; $i -lt 60 -and [T]::Bar(); $i++) { Start-Sleep -Milliseconds 100 }
   Start-Sleep 1; $hidden = -not [T]::Bar(); $room = Area; $w = [Diagnostics.Stopwatch]::StartNew(); & $end $p
   while (-not [T]::Bar() -and $w.Elapsed.TotalSeconds -lt 15) { Start-Sleep -Milliseconds 50 }
-  $ok = $hidden -and [T]::Bar() -and $w.Elapsed.TotalSeconds -lt 3 + $wait; if (-not $ok) { $script:fail++ }
+  $ok = [T]::Style() -eq $style -and $hidden -and [T]::Bar() -and $w.Elapsed.TotalSeconds -lt 3 + $wait; if (-not $ok) { $script:fail++ }
   Start-Sleep 1; "{0}: {1} (was hidden {2}, back after {3:N1} s, room {4} while open, {5} after)" -f $name, $(if ($ok) { "OK" } else { "FAILED" }), $hidden, $w.Elapsed.TotalSeconds, $room, (Area)
   Get-Process Driftdock, DriftdockGuard -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$repo\*" } | Stop-Process -Force
 }

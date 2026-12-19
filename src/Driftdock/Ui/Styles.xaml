@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <SolidColorBrush x:Key="Accent" Color="#C8D0DE" />
+  <SolidColorBrush x:Key="Fade" Color="#C8D0DE" /><SolidColorBrush x:Key="Tile0" Color="#C8D0DE" /><SolidColorBrush x:Key="Tile1" Color="#C8D0DE" /><SolidColorBrush x:Key="Tile2" Color="#C8D0DE" /><SolidColorBrush x:Key="Tile3" Color="#C8D0DE" />
   <SolidColorBrush x:Key="Ink" Color="#F4F5F8" />
   <SolidColorBrush x:Key="Soft" Color="#B4FFFFFF" />
   <SolidColorBrush x:Key="Faint" Color="#80FFFFFF" />
@@ -61,7 +62,7 @@
   </Style>
 
   <Style x:Key="Blank" TargetType="RepeatButton"><Setter Property="Focusable" Value="False" /><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent" /></ControlTemplate></Setter.Value></Setter></Style>
-  <Style x:Key="Filled" TargetType="RepeatButton"><Setter Property="Focusable" Value="False" /><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"><Border Height="4" CornerRadius="2" Background="{DynamicResource Accent}" /></Border></ControlTemplate></Setter.Value></Setter></Style>
+  <Style x:Key="Filled" TargetType="RepeatButton"><Setter Property="Focusable" Value="False" /><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"><Border Height="4" CornerRadius="2" Background="{DynamicResource Fade}" /></Border></ControlTemplate></Setter.Value></Setter></Style>
   <Style TargetType="Slider">
     <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" />
     <Setter Property="IsMoveToPointEnabled" Value="True" />
@@ -72,6 +73,15 @@
           <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource Blank}" Command="Slider.IncreaseLarge" /></Track.IncreaseRepeatButton>
           <Track.Thumb><Thumb Focusable="False"><Thumb.Template><ControlTemplate TargetType="Thumb"><Ellipse Width="13" Height="13" Fill="White" /></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
         </Track></Grid></ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <!-- a slider without its own line, for lying on top of a coloured bar -->
+  <Style x:Key="Plain" TargetType="Slider">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" /><Setter Property="IsMoveToPointEnabled" Value="True" />
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider"><Grid Height="24" Background="Transparent"><Track x:Name="PART_Track">
+      <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource Blank}" Command="Slider.DecreaseLarge" /></Track.DecreaseRepeatButton>
+      <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource Blank}" Command="Slider.IncreaseLarge" /></Track.IncreaseRepeatButton>
+      <Track.Thumb><Thumb Focusable="False"><Thumb.Template><ControlTemplate TargetType="Thumb"><Ellipse Width="17" Height="17" Fill="White" Stroke="#60000000" /></ControlTemplate></Thumb.Template></Thumb></Track.Thumb></Track></Grid></ControlTemplate></Setter.Value></Setter>
   </Style>
 
   <Style TargetType="CheckBox">

@@ -1,12 +1,23 @@
 ---
-name: Something is wrong
-about: Tell us what happened
+name: Bug report
+about: Something doesn't work the way it should
+title: ""
 labels: bug
 ---
-**What happened, and what did you expect?**
 
-**How can we make it happen again?**
+**What happened?**
 
-**Driftdock version** (Settings, at the bottom) **and Windows version** (press the Windows key, type `winver`):
 
-**Anything in `%LOCALAPPDATA%\Driftdock\errors.log`?** It holds no clipboard text or file names, but have a look before you paste it.
+**What did you expect to happen?**
+
+
+**How can I make it happen too?** (steps)
+1.
+2.
+
+**Your setup**
+- Driftdock version:
+- Windows version:
+
+**Anything else?** (screenshots, log lines)
+

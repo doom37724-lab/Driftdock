@@ -89,9 +89,9 @@ sealed class App : Application
             Soon();
         }
         else if (!s.DockOn && _dock is not null) { _bar?.Free(); _bar = null; _dock.Close(); _dock = null; }
-        Strip(); if (_scheme == default || s.UseWindowsAccent != _accentUsed) Colours(); Look();
+        Strip(); if (_scheme == default || (s.Colours, s.ColourLeft, s.ColourRight) != _coloursUsed) Colours(); Look();
     }
-    bool _accentUsed;
+    (Look, string, string) _coloursUsed;
     bool HideBar => Store.Now is { DockOn: true, HideTaskbar: true } && !Quiet;
     void Strip()
     {
@@ -177,14 +177,16 @@ sealed class App : Application
         }
         Look();
         var n = DateTime.Now;
-        if (n.Minute != _minute) { _minute = n.Minute; Pill.Words(); _dock?.Minute(); if (Pill.Shown && DateTime.UtcNow - _coloursAt > TimeSpan.FromMinutes(5)) Colours(); DailyCheck(); }
+        if (n.Minute != _minute) { _minute = n.Minute; Pill.Words(); _dock?.Minute(); if (Pill.Shown && DateTime.UtcNow - _coloursAt > TimeSpan.FromSeconds(50)) Colours();   // live wallpapers change without telling anyone DailyCheck(); }
         if (Store.Now.Reminders.Count > 0 && Store.Now.Reminders.Where(r => r.Due <= n).MinBy(r => r.Due) is { } due) Pill.Say(due);
     }
 
     async void Colours()
     {
-        _coloursAt = DateTime.UtcNow; bool accent = _accentUsed = Store.Now.UseWindowsAccent;
-        try { _scheme = await Task.Run(() => Wallpaper.Read(accent)); } catch (Exception ex) when (ex is ExternalException) { Log.Write("Could not read the wallpaper colours", ex); return; }
+        _coloursAt = DateTime.UtcNow; var s = Store.Now; var asked = _coloursUsed = (s.Colours, s.ColourLeft, s.ColourRight);
+        Scheme got; try { got = await Task.Run(() => Wallpaper.Read(s)); } catch (Exception ex) when (ex is ExternalException) { Log.Write("Could not read the wallpaper colours", ex); return; }
+        if (asked != _coloursUsed || got == _scheme) return;   // changed again meanwhile, or nothing new
+        _scheme = got;
         Make.Colours(_scheme); Pill.Colours(_scheme); _dock?.Colours(_scheme);
     }
 

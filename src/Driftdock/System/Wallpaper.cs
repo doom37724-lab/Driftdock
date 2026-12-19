@@ -10,9 +10,10 @@ static class Wallpaper
 {
     const int W = 64, H = 36;
 
-    public static Scheme Read(bool useWindowsAccent)
+    public static Scheme Read(Settings s)
     {
-        if (useWindowsAccent) return WindowsAccent() ?? Scheme.Neutral;
+        if (s.Colours == Look.Own) return Palette.FromPair(Rgb.Read(s.ColourLeft) ?? new(20, 120, 150), Rgb.Read(s.ColourRight) ?? new(60, 60, 160));
+        if (s.Colours == Look.Windows) return WindowsAccent() ?? Scheme.Neutral;
         return Small() is byte[] dots ? Palette.From(dots) : WindowsAccent() ?? Scheme.Neutral;
     }
 

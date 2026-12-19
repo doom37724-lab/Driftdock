@@ -14,6 +14,10 @@ static class Native
 
     [DllImport("user32.dll")] public static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(nint h);
+    [DllImport("user32.dll")] public static extern bool SetLayeredWindowAttributes(nint h, uint key, byte alpha, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SetPropW(nint h, string name, nint v);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern nint GetPropW(nint h, string name);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern nint RemovePropW(nint h, string name);
     [DllImport("user32.dll")] public static extern nint GetShellWindow();
     [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int pid);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(nint h, out uint pid);

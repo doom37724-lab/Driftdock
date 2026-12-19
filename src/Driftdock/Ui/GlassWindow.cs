@@ -68,7 +68,7 @@ abstract class GlassWindow : Window
     protected void Shape(Rect r, double radius, int ms)
     {
         var union = ms > 0 && _shape.Width > 0 ? Rect.Union(_shape, r) : r; _shape = r;
-        _glass?.Shape((float)(r.X * Scale), (float)(r.Y * Scale), (float)(r.Width * Scale), (float)(r.Height * Scale), (float)(radius * Scale), TimeSpan.FromMilliseconds(ms));
+        _glass?.Shape((float)(r.X * Scale), (float)(r.Y * Scale), (float)(r.Width * Scale), (float)(r.Height * Scale), (float)(radius * Scale), (float)(Width * Scale), TimeSpan.FromMilliseconds(ms));
         Region(union); _settle.Stop();
         if (ms > 0) { _settle.Interval = TimeSpan.FromMilliseconds(ms + 40); _settle.Start(); }
     }
@@ -81,7 +81,7 @@ abstract class GlassWindow : Window
 
     public void Colours(Scheme s)
     {
-        _glass?.Tint(global::Windows.UI.Color.FromArgb(178, s.Tint.R, s.Tint.G, s.Tint.B));
+        _glass?.Tint(global::Windows.UI.Color.FromArgb(s.Cover, s.Tint.R, s.Tint.G, s.Tint.B), global::Windows.UI.Color.FromArgb(s.Cover, s.Tint2.R, s.Tint2.G, s.Tint2.B));
         byte M(byte c) => (byte)(255 - (255 - c) * .35);   // the light edge picks up a little of the colour
         _glass?.Edge(global::Windows.UI.Color.FromArgb(105, M(s.Accent.R), M(s.Accent.G), M(s.Accent.B)), global::Windows.UI.Color.FromArgb(34, M(s.Accent.R), M(s.Accent.G), M(s.Accent.B)));
     }

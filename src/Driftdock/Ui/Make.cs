@@ -20,6 +20,9 @@ static class Make
     {
         var b = new SolidColorBrush(Color.FromRgb(s.Accent.R, s.Accent.G, s.Accent.B)); b.Freeze();
         R["Accent"] = b;
+        Color C(Rgb c) => Color.FromRgb(c.R, c.G, c.B);
+        var g = new LinearGradientBrush(C(s.Accent), C(s.Accent2), 0); g.Freeze(); R["Fade"] = g;
+        for (int i = 0; i < 4; i++) { var t = new SolidColorBrush(C(Palette.Mix(s.Accent, s.Accent2, (i % 2 + i / 2) / 2.0))); t.Freeze(); R["Tile" + i] = t; }   // the Start button: corner to corner
     }
 
     public static TextBlock Text(string t, double size = 13, string ink = "Ink", bool bold = false)
@@ -68,7 +71,7 @@ sealed class Wave : FrameworkElement
     static Pen Frozen(Pen p) { p.StartLineCap = p.EndLineCap = PenLineCap.Round; p.Freeze(); return p; }
     public double Part, Phase, Height01 = 1;
     public event Action<double>? Moved;
-    public Wave() { Height = 24; SetResourceReference(InkProperty, "Accent"); Cursor = Cursors.Hand; }
+    public Wave() { Height = 24; SetResourceReference(InkProperty, "Fade"); Cursor = Cursors.Hand; }
 
     protected override void OnRender(DrawingContext d)
     {

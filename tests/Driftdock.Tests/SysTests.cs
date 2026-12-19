@@ -42,6 +42,11 @@ public class PaletteTests
     [Fact] public void RedOnBlackIsRed() { var a = Palette.From(Dots((700, 0, 0, 0), (300, 200, 10, 12))).Accent; Assert.True(a.R > 200 && a.R > a.G + 60 && a.R > a.B + 60); }
     [Fact] public void BlueWins() { var a = Palette.From(Dots((600, 10, 50, 220), (100, 220, 30, 30))).Accent; Assert.True(a.B > a.R + 40); }
     [Fact] public void GreyHasNoColour() => Assert.Equal(Scheme.Neutral, Palette.From(Dots((500, 120, 120, 120), (500, 20, 20, 20))));
+    [Fact] public void MoonlightIsCoolAndIconsDoNotCount()
+    {
+        var s = Palette.From(Dots((700, 10, 12, 12), (200, 60, 72, 72), (90, 200, 240, 232), (3, 250, 30, 30)));
+        Assert.NotEqual(Scheme.Neutral, s); Assert.True(s.Accent.G > s.Accent.R + 8 && s.Accent.B > s.Accent.R + 8);
+    }
     [Fact] public void NothingIsNeutral() => Assert.Equal(Scheme.Neutral, Palette.From([]));
     [Fact] public void EveryHueReadsOnGlass()
     {
@@ -52,6 +57,23 @@ public class PaletteTests
             Assert.True((Palette.Luminance(s.Accent) + .05) / (Palette.Luminance(s.Tint) + .05) > 4.5, $"hue {h}");
         }
     }
+    [Fact] public void TwoColouredPictureGivesBoth()
+    {
+        var s = Palette.From(Dots((500, 220, 20, 20), (300, 20, 40, 220)));
+        Assert.True(s.Accent.R > s.Accent.B && s.Accent2.B > s.Accent2.R);
+    }
+    [Fact] public void BrightPictureGetsMoreCover() => Assert.True(Palette.From(Dots((900, 250, 250, 250), (100, 250, 60, 60))).Cover > Palette.From(Dots((900, 5, 5, 5), (100, 200, 20, 20))).Cover);
+    [Fact] public void AnyOwnGradientStaysReadable()
+    {
+        for (int r = 0; r < 256; r += 51) for (int g = 0; g < 256; g += 51) for (int b = 0; b < 256; b += 51)
+        {
+            var s = Palette.FromPair(new((byte)r, (byte)g, (byte)b), new((byte)b, (byte)r, (byte)g));
+            foreach (var t in new[] { s.Tint, s.Tint2 }) Assert.True(1.05 / (Palette.Luminance(t) + .05) > 7, $"{r} {g} {b}");
+            Assert.True((Palette.Luminance(s.Accent) + .05) / (Palette.Luminance(s.Tint) + .05) > 2.5, $"accent {r} {g} {b}");
+        }
+    }
+    [Theory] [InlineData("#F05C62", true)] [InlineData(" f05c62", true)] [InlineData("#F05", false)] [InlineData("red", false)] [InlineData("-12345", false)] [InlineData(null, false)]
+    public void ReadsColourCodes(string? t, bool ok) => Assert.Equal(ok, Rgb.Read(t) is not null);
 }
 
 public class SearchTests
