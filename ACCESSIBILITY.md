@@ -10,7 +10,7 @@ The goal is for Driftdock to be usable by as many people as possible.
 
 ## Known limits
 - It has not been tested with a screen reader yet.
-- The dock is made for the mouse. The Windows key and Windows key + number still work.
+- The dock is made for the mouse. The Windows key still opens Start.
 - There is no switch for larger text or less movement yet. It follows Windows' display scale.
 
 ## Tell us about a barrier
