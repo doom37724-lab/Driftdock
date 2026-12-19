@@ -1,0 +1,48 @@
+# Driftdock design (approved 2026-12-19)
+
+A glass pill at the top of the screen and a floating glass dock at the bottom, for Windows 11.
+For the owner first, friends later. It has to look good on video, feel quick, and stay light.
+
+## Approaches
+| Way | For | Against |
+|---|---|---|
+| **WPF + Windows' own compositor (picked)** | Real blurred glass; opening and closing is animated by Windows itself, not by the app | More work to make pretty |
+| Web page in an app (PitStop) | Quick to style | Animations cost PitStop about 25% of a core; 200+ MB |
+| Python (D6Deck) | Simple | Poor at glass and smooth movement. Ruled out by the owner |
+
+## Pill
+- Closed: song title, or the time when nothing plays. Opens by click or shortcut, never by hovering. Esc or a click elsewhere closes it.
+- Over a maximized window it tucks into a thin handle so it doesn't cover browser tabs.
+- Tabs: Music, Search, Clipboard + reminders, Quick controls. No lyrics.
+- Clipboard is kept in memory only and skips anything a password manager marks private. Reminders are saved.
+
+## Dock
+- Start, search, pinned and running apps with dots, arrow (shows the real taskbar for a moment), mic, battery (laptops), time and date.
+- No unread badges: Windows has no dependable way to read them.
+- It reserves its strip of screen, so maximized windows stop above it.
+
+## Taskbar safety
+- DriftdockGuard.exe is a separate program. It writes down how the taskbar was, waits for Driftdock to end for any reason, and puts it back.
+- Driftdock restarts the guard if the guard dies. If there is no guard, the taskbar is never hidden.
+- "Bring back my taskbar" is in the Start menu as a last resort.
+
+## Look
+Blurred glass tinted from the wallpaper's colours; follows wallpaper changes. Switch for the Windows accent colour instead.
+
+## Manners
+- Both bars disappear while another program is full screen. Reminders wait until it ends.
+- Never takes keyboard focus unless the owner opens the pill.
+- Video mode hides clipboard, recent files, reminders and window titles.
+- Nothing is sent online except the update check.
+
+## Updates
+Settings has Check now, then Download and install. The installer comes only from this repository's releases over https, and its
+SHA-256 must match before it is run. An automatic daily check is off until switched on.
+
+## Limits for "done"
+- Resting (both bars showing, nothing open): under 0.5% of one core, under 120 MB.
+- Music tab open with the wave moving: under 5% of one core.
+- Killing Driftdock brings the taskbar back within 2 seconds.
+
+## Not in the first version
+Lyrics, unread badges, several screens, Windows 10.
