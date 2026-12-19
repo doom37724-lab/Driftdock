@@ -14,7 +14,7 @@ function Try-End($name, [scriptblock]$end, $wait = 0) {
   while (-not [T]::Bar() -and $w.Elapsed.TotalSeconds -lt 15) { Start-Sleep -Milliseconds 50 }
   # 8 = stays on top: Windows switches that itself around full-screen programs
   $ok = (([T]::Style() -bor 8) -eq ($style -bor 8)) -and $hidden -and [T]::Bar() -and $w.Elapsed.TotalSeconds -lt 3 + $wait; if (-not $ok) { $script:fail++ }
-  Start-Sleep 1; "{0}: {1} (style {6:X} then {7:X}, was hidden {2}, back after {3:N1} s, room {4} while open, {5} after)" -f $name, $(if ($ok) { "OK" } else { "FAILED" }), $hidden, $w.Elapsed.TotalSeconds, $room, (Area)
+  Start-Sleep 1; "{0}: {1} (style {6:X} then {7:X}, was hidden {2}, back after {3:N1} s, room {4} while open, {5} after)" -f $name, $(if ($ok) { "OK" } else { "FAILED" }), $hidden, $w.Elapsed.TotalSeconds, $room, (Area), $style, [T]::Style()
   Get-Process Driftdock, DriftdockGuard -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$repo\*" } | Stop-Process -Force
 }
 try {
