@@ -75,6 +75,9 @@ static class Native
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern int GetApplicationUserModelId(nint process, ref int n, StringBuilder s);
     [DllImport("powrprof.dll")] public static extern bool SetSuspendState(bool hibernate, bool force, bool noWake);
 
+    [StructLayout(LayoutKind.Sequential)] public struct POWER { public byte Line, Battery, Percent, Saver; public int Left, Full; }
+    [DllImport("kernel32.dll")] public static extern bool GetSystemPowerStatus(out POWER p);
+
     public const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
     public const int WS_CAPTION = 0xC00000, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x8000000, WS_EX_APPWINDOW = 0x40000;
     public const uint SWP_NOSIZE = 1, SWP_NOMOVE = 2, SWP_NOZORDER = 4, SWP_NOACTIVATE = 0x10;

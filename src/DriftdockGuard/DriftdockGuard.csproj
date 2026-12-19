@@ -2,6 +2,8 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <SelfContained>false</SelfContained>
+    <ApplicationIcon>..\Driftdock\driftdock.ico</ApplicationIcon>
+    <Description>Driftdock taskbar guard</Description>
     <RootNamespace>Driftdock.Guard</RootNamespace>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>

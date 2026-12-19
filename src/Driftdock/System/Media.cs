@@ -42,16 +42,38 @@ sealed class Media(Dispatcher ui)
 
     void Pick()
     {
-        Session? s = null;
-        try { s = _all?.GetCurrentSession(); } catch (COMException) { }
-        if (_one is not null) { _one.MediaPropertiesChanged -= OnProps; _one.PlaybackInfoChanged -= OnPlay; _one.TimelinePropertiesChanged -= OnTime; }
+        var s = Best();
+        if (s is not null && _one is not null && s.SourceAppUserModelId == _one.SourceAppUserModelId) { Times(_one); return; }
+        if (_one is not null) { _one.MediaPropertiesChanged -= OnProps; _one.TimelinePropertiesChanged -= OnTime; }
         _one = s;
         if (s is null) { _turn++; Now = null; Cover = null; Changed?.Invoke(); return; }
-        s.MediaPropertiesChanged += OnProps; s.PlaybackInfoChanged += OnPlay; s.TimelinePropertiesChanged += OnTime;
+        s.MediaPropertiesChanged += OnProps; s.TimelinePropertiesChanged += OnTime;
         Load(s);
     }
+
+    /// <summary>
+    /// Several programs can say they play something (a browser, a screen recorder). Best is one that plays right now,
+    /// then one that calls it music, then the one Windows itself would pick.
+    /// </summary>
+    Session? Best()
+    {
+        try
+        {
+            if (_all is null) return null;
+            var all = _all.GetSessions().ToList(); var first = _all.GetCurrentSession()?.SourceAppUserModelId;
+            foreach (var gone in _heard.Where(h => !all.Exists(a => a.SourceAppUserModelId == h.SourceAppUserModelId)).ToList()) { gone.PlaybackInfoChanged -= OnPlay; _heard.Remove(gone); }
+            foreach (var a in all.Where(a => !_heard.Exists(h => h.SourceAppUserModelId == a.SourceAppUserModelId))) { a.PlaybackInfoChanged += OnPlay; _heard.Add(a); }
+            return all.MaxBy(a =>
+            {
+                var i = a.GetPlaybackInfo();
+                return (i.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing ? 4 : 0) + (i.PlaybackType == global::Windows.Media.MediaPlaybackType.Music ? 2 : 0) + (a.SourceAppUserModelId == first ? 1 : 0);
+            });
+        }
+        catch (COMException) { return null; }   // a player closed while we looked
+    }
+    readonly List<Session> _heard = [];
     void OnProps(Session s, MediaPropertiesChangedEventArgs e) => Later(() => { if (s == _one) Load(s); });
-    void OnPlay(Session s, PlaybackInfoChangedEventArgs e) => Later(() => Times(s));
+    void OnPlay(Session s, PlaybackInfoChangedEventArgs e) => Later(Pick);
     void OnTime(Session s, TimelinePropertiesChangedEventArgs e) => Later(() => Times(s));
 
     async void Load(Session s)

@@ -2,13 +2,21 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <UseWPF>true</UseWPF>
+    <StartupObject>Driftdock.App</StartupObject>
     <SelfContained>false</SelfContained>
     <AssemblyName>Driftdock</AssemblyName>
     <RootNamespace>Driftdock</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <TieredPGO>false</TieredPGO>
+    <ApplicationIcon>driftdock.ico</ApplicationIcon>
+    <Description>Driftdock</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- gives memory back to Windows sooner instead of keeping it for later -->
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
+    <RuntimeHostConfigurationOption Include="System.GC.RetainVM" Value="false" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="System.Data.OleDb" Version="10.0.0" />
     <InternalsVisibleTo Include="Driftdock.Tests" />

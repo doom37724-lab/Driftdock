@@ -1,0 +1,88 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using Driftdock.Sys;
+
+namespace Driftdock.Ui;
+
+sealed class SettingsWindow : Window
+{
+    readonly App _app; readonly TextBlock _news = Make.Text("", 12.5, "Soft"); readonly StackPanel _rows = new() { Margin = new(26, 8, 26, 26) }; readonly Button _check; Release? _new;
+
+    public SettingsWindow(App app)
+    {
+        _app = app; Title = "Driftdock settings"; Width = 560; Height = 690; MinWidth = 460; MinHeight = 400; WindowStartupLocation = WindowStartupLocation.CenterScreen; Background = new SolidColorBrush(Color.FromRgb(22, 24, 29));
+        SourceInitialized += (_, _) => { int on = 1; Native.DwmSetWindowAttribute(new WindowInteropHelper(this).Handle, 20, ref on, 4); };
+        var top = Make.Text("Settings", 24, bold: true); top.Margin = new(0, 12, 0, 6); _rows.Children.Add(top); var s = app.Store.Now;
+
+        Head("Dock and taskbar");
+        Switch("Show the dock", "The bar at the bottom with your apps.", s.DockOn, v => app.Store.Set(x => x with { DockOn = v }));
+        Switch("Hide the Windows taskbar", "The dock takes its place. It comes back by itself when Driftdock closes.", s.HideTaskbar, v => app.Store.Set(x => x with { HideTaskbar = v }));
+        Head("Pill");
+        Switch("Shrink over maximized windows", "Leaves room for browser tabs. Move the mouse to the top to get the pill back.", s.TuckOverMaximized, v => app.Store.Set(x => x with { TuckOverMaximized = v }));
+        Row("Shortcut", "Click the box and press the keys you want. Needs Ctrl or Alt.", Hotkey());
+        Head("Look");
+        Switch("Use the Windows accent colour", "Off: the glass takes its colour from your wallpaper, live wallpapers too.", s.UseWindowsAccent, v => app.Store.Set(x => x with { UseWindowsAccent = v }));
+        Head("Privacy");
+        Switch("Remember what I copy", "Kept in memory only, and forgotten when Driftdock closes. Passwords that a password manager marks as private are never kept.", s.ClipboardOn, v => app.Store.Set(x => x with { ClipboardOn = v }));
+        Switch("Video mode", "Hides your clipboard, files, reminders and window names while you record.", s.VideoMode, v => app.Store.Set(x => x with { VideoMode = v }));
+        Head("Start and updates");
+        Switch("Start with Windows", "", app.StartsWithWindows, v => app.StartsWithWindows = v);
+        Switch("Look for updates once a day", "Asks GitHub for the newest version number. Nothing about you or your PC is sent.", s.DailyUpdateCheck, v => app.Store.Set(x => x with { DailyUpdateCheck = v }));
+        _check = Make.Button(Make.Text("Check now", 13), "Check for updates now", Check, false); _check.Background = Make.Brush("Hover"); _check.Padding = new(14, 8, 14, 8);
+        Row($"Driftdock {Updates.Mine}", null, _check, _news); _news.TextWrapping = TextWrapping.Wrap; _news.Text = "Press Check now to see if there is a newer one.";
+        var quit = Make.Button(Make.Text("Quit Driftdock", 13), "Quit Driftdock", app.Shutdown, false); quit.Background = Make.Brush("Hover"); quit.Padding = new(14, 8, 14, 8); quit.HorizontalAlignment = HorizontalAlignment.Left; quit.Margin = new(0, 22, 0, 0); _rows.Children.Add(quit);
+        Content = new ScrollViewer { Content = _rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
+        if (app.NewVersion is { } r) Newer(r);
+    }
+
+    void Head(string t) { var x = Make.Text(t, 12.5, "Accent", true); x.Margin = new(0, 20, 0, 2); _rows.Children.Add(x); }
+    void Row(string title, string? about, FrameworkElement control, TextBlock? live = null)
+    {
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 20, 0) }; words.Children.Add(Make.Text(title, 14));
+        var a = live ?? (string.IsNullOrEmpty(about) ? null : Make.Text(about, 12.5, "Soft")); if (a is not null) { a.TextWrapping = TextWrapping.Wrap; a.Margin = new(0, 2, 0, 0); words.Children.Add(a); }
+        var g = Make.Columns(Make.Star(), GridLength.Auto); g.Margin = new(0, 8, 0, 6); control.VerticalAlignment = VerticalAlignment.Center; g.Children.Add(words.At(0, 0)); g.Children.Add(control.At(0, 1)); _rows.Children.Add(g);
+    }
+    void Switch(string title, string about, bool on, Action<bool> set)
+    {
+        var c = new CheckBox { IsChecked = on, Cursor = Cursors.Hand }; System.Windows.Automation.AutomationProperties.SetName(c, title);
+        c.Click += (_, _) => set(c.IsChecked == true); Row(title, about, c);
+    }
+
+    TextBox Hotkey()
+    {
+        var b = new TextBox { IsReadOnly = true, Width = 150, Padding = new(12, 8, 12, 8), Text = Keys(_app.Store.Now.HotkeyMods, _app.Store.Now.HotkeyKey), TextAlignment = TextAlignment.Center }; System.Windows.Automation.AutomationProperties.SetName(b, "Shortcut that opens the pill");
+        b.PreviewKeyDown += (_, e) =>
+        {
+            var k = e.Key == Key.System ? e.SystemKey : e.Key; if (k == Key.Tab) return; e.Handled = true;
+            if (k is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
+            int mods = (int)System.Windows.Input.Keyboard.Modifiers & 7, key = KeyInterop.VirtualKeyFromKey(k);
+            if ((mods & 3) == 0) { b.Text = "Add Ctrl or Alt"; return; }
+            b.Text = _app.SetHotkey(mods, key) ? Keys(mods, key) : "Already taken";
+        };
+        b.LostFocus += (_, _) => b.Text = Keys(_app.Store.Now.HotkeyMods, _app.Store.Now.HotkeyKey); return b;
+    }
+    static string Keys(int mods, int key) => $"{((mods & 2) != 0 ? "Ctrl + " : "")}{((mods & 1) != 0 ? "Alt + " : "")}{((mods & 4) != 0 ? "Shift + " : "")}{KeyInterop.KeyFromVirtualKey(key)}";
+
+    async void Check()
+    {
+        if (_new is { } r) { await Install(r); return; }
+        _check.IsEnabled = false; _news.Text = "Asking GitHub...";
+        var (answer, rel) = await _app.CheckForUpdate(); _check.IsEnabled = true;
+        if (answer == UpdateAnswer.Newer) Newer(rel!); else _news.Text = answer == UpdateAnswer.Newest ? "You have the newest version." : "Could not reach GitHub. Try again later.";
+    }
+    void Newer(Release r) { _new = r; _news.Text = $"Driftdock {r.Version} is out."; ((TextBlock)_check.Content).Text = "Download and install"; }
+    async Task Install(Release r)
+    {
+        _check.IsEnabled = false;
+        var f = await _app.Updates.Download(r, System.IO.Path.Combine(Store.Folder, "update"), new Progress<double>(p => _news.Text = $"Downloading {p * 100:0}%"));
+        _check.IsEnabled = true;
+        if (f is null) { _news.Text = "The download failed or was damaged, so it was thrown away. Nothing changed."; return; }
+        _news.Text = "Installing. Driftdock closes for a moment and opens again.";
+        try { Process.Start(new ProcessStartInfo(f, "/SILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE") { UseShellExecute = true })?.Dispose(); _app.Shutdown(); }
+        catch (System.ComponentModel.Win32Exception ex) { Log.Write("The installer did not start", ex); _news.Text = "Windows would not start the installer. Nothing changed."; }
+    }
+}

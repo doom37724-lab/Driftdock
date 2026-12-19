@@ -1,0 +1,197 @@
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using Driftdock.Sys;
+using Driftdock.Ui;
+using Microsoft.Win32;
+
+namespace Driftdock;
+
+/// <summary>Starts everything and keeps it in step: what is in front, which apps are open, the colours, reminders and the taskbar.</summary>
+sealed class App : Application
+{
+    /// <summary>For tests only: never takes the keyboard, and leaves the taskbar and the shortcut alone.</summary>
+    public static readonly bool Quiet = Environment.GetEnvironmentVariable("DRIFTDOCK_QUIET") == "1";
+    /// <summary>A copy with its own data folder is a test copy: it never mixes with the real one.</summary>
+    static string Tag => Environment.GetEnvironmentVariable("DRIFTDOCK_DATA") is { Length: > 0 } ? "Driftdock.Test" : "Driftdock.SingleInstance";
+
+    public Store Store { get; } = new(); public Clips Clips { get; } = new(); public Media Media { get; } public Updates Updates { get; } = new();
+    public PillWindow Pill { get; private set; } = null!; public Release? NewVersion { get; private set; }
+    DockWindow? _dock; AppBar? _bar; SettingsWindow? _settings; Process? _guard; DateTime _guardTried;
+    readonly DispatcherTimer _tick = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) }, _soon = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(120) };
+    Native.WinEventProc? _onEvent; readonly List<nint> _hooks = []; nint _hwnd; uint _taskbarMade; int _minute = -1; DateTime _coloursAt, _peekUntil; bool _peek, _reading; Scheme _scheme = Scheme.Neutral;
+
+    [STAThread]
+    static void Main(string[] args)
+    {
+        using var one = new Mutex(true, @"Local\" + Tag, out bool first);
+        using var open = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\" + Tag + ".Open");
+        using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\" + Tag + ".Quit");
+        bool leave = args.Contains("--quit");   // the installer asks this before it replaces the files
+        if (!first || leave) { if (!first) (leave ? quit : open).Set(); return; }   // already running: ask that one to open its pill
+        var app = new App();
+        var wait = ThreadPool.RegisterWaitForSingleObject(open, (_, _) => app.Dispatcher.BeginInvoke(() => app.Pill?.Open()), null, -1, false);
+        var end = ThreadPool.RegisterWaitForSingleObject(quit, (_, _) => app.Dispatcher.BeginInvoke(app.Shutdown), null, -1, true);
+        app.Run(); wait.Unregister(null); end.Unregister(null);
+    }
+
+    App() { Media = new(Dispatcher); ShutdownMode = ShutdownMode.OnExplicitShutdown; DispatcherUnhandledException += (_, e) => { Log.Write("Unexpected problem", e.Exception); e.Handled = true; }; }
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        Resources = new ResourceDictionary { Source = new("pack://application:,,,/Driftdock;component/Ui/Styles.xaml") };
+        Clips.On = Store.Now.ClipboardOn && !Quiet;
+        Pill = new(this); Pill.SourceInitialized += (_, _) => { _hwnd = new WindowInteropHelper(Pill).Handle; HwndSource.FromHwnd(_hwnd).AddHook(Message); Native.AddClipboardFormatListener(_hwnd); };
+        Pill.Show(); _taskbarMade = Native.RegisterWindowMessageW("TaskbarCreated");
+        if (!Quiet) SetHotkey(Store.Now.HotkeyMods, Store.Now.HotkeyKey);
+        Apply(); Store.Changed += Apply; Media.Start(); Colours();
+        _ = Search.LoadApps().ContinueWith(_ => Dispatcher.BeginInvoke(Soon));   // gives the dock its app names
+        _onEvent = (_, ev, h, obj, child, _, _) =>
+        {
+            if (obj != 0 || child != 0) return;
+            if (ev == 0x8002 && h == Taskbar.Main) Look();   // Windows showed its taskbar again by itself
+            else if (ev is 3 or 0x16 or 0x17) { Look(); Soon(); }
+            else if (Native.GetWindow(h, 4) == 0) Soon();
+        };
+        foreach (var (a, b) in new (uint, uint)[] { (3, 3), (0x16, 0x17), (0x8001, 0x8003), (0x8017, 0x8018) }) _hooks.Add(Native.SetWinEventHook(a, b, 0, _onEvent, 0, 0, 2));
+        _soon.Tick += (_, _) => { _soon.Stop(); ReadApps(); }; _tick.Tick += (_, _) => Second(); _tick.Start();
+        SystemEvents.UserPreferenceChanged += Preference;
+    }
+
+    void Preference(object s, UserPreferenceChangedEventArgs e) { if (e.Category is UserPreferenceCategory.Desktop or UserPreferenceCategory.General or UserPreferenceCategory.Color) Dispatcher.BeginInvoke(() => { if (DateTime.UtcNow - _coloursAt > TimeSpan.FromSeconds(3)) Colours(); }); }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        _tick.Stop(); SystemEvents.UserPreferenceChanged -= Preference;
+        foreach (var h in _hooks) Native.UnhookWinEvent(h);
+        _bar?.Free(); if (!Quiet) Taskbar.Show();   // and the guard does it again
+        base.OnExit(e);
+    }
+
+    /// <summary>Puts the settings to work.</summary>
+    void Apply()
+    {
+        var s = Store.Now; Clips.On = s.ClipboardOn && !Quiet; if (!s.ClipboardOn && Clips.All.Count > 0) Clips.Clear();
+        if (s.DockOn && _dock is null)
+        {
+            _dock = new(this); _dock.Show(); _dock.Colours(_scheme);
+            var h = new WindowInteropHelper(_dock).Handle; if (!Quiet) _bar = new(h);
+            HwndSource.FromHwnd(h).AddHook((nint _, int m, nint w, nint _, ref bool _) => { if (m == AppBar.Message && w == 1) Dispatcher.BeginInvoke(Strip); return 0; });
+            Soon();
+        }
+        else if (!s.DockOn && _dock is not null) { _bar?.Free(); _bar = null; _dock.Close(); _dock = null; }
+        Strip(); if (_scheme == default || s.UseWindowsAccent != _accentUsed) Colours(); Look();
+    }
+    bool _accentUsed;
+    bool HideBar => Store.Now is { DockOn: true, HideTaskbar: true } && !Quiet;
+    void Strip()
+    {
+        if (_dock is null || _bar is null) return;
+        _dock.Inset = HideBar ? 0 : _bar.TaskbarHeight; _bar.Keep(_dock.Strip, !HideBar);
+    }
+
+    nint Message(nint h, int msg, nint w, nint l, ref bool handled)
+    {
+        if (msg == 0x31D) Clips.Copied();
+        else if (msg == 0x312) Pill.Toggle();
+        else if (msg == _taskbarMade) { Look(); if (_bar is not null) { _bar.Free(); Strip(); } }   // Explorer restarted
+        return 0;
+    }
+
+    void Soon() { if (!_soon.IsEnabled) _soon.Start(); }
+    async void ReadApps()
+    {
+        if (_dock is null || _reading || !_dock.Shown) return;
+        _reading = true;
+        try { var open = await Task.Run(AppWindows.Read); _dock?.Refresh(open); }
+        catch (Exception ex) when (ex is COMException or InvalidCastException) { Log.Write("Could not read the open apps", ex); }
+        finally { _reading = false; }
+    }
+
+    /// <summary>Looks at what is in front and gets out of its way.</summary>
+    public void Look()
+    {
+        if (Pill is null) return;
+        var f = FullScreen.Read(); bool show = f != Front.FullScreen;
+        if (!show && Pill.IsOpen) Pill.CloseUp(false);
+        bool back = show && !Pill.Shown;
+        Pill.Shown = show; Pill.Tuck(f == Front.Maximized && Store.Now.TuckOverMaximized);
+        if (_dock is not null) _dock.Shown = show && !_peek;
+        if (back) Soon();
+        if (_peek || !HideBar) { if (!Quiet) Taskbar.Show(); }
+        else if (Guarded()) Taskbar.Hide();
+        else Taskbar.Show();
+    }
+
+    /// <summary>True when the guard is running, so it's safe to hide the taskbar.</summary>
+    bool Guarded()
+    {
+        try { if (_guard is { HasExited: false }) return true; } catch (InvalidOperationException) { }
+        if (DateTime.UtcNow - _guardTried < TimeSpan.FromSeconds(5)) return false;
+        _guardTried = DateTime.UtcNow; _guard?.Dispose(); _guard = null;
+        try { _guard = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "DriftdockGuard.exe"), Environment.ProcessId.ToString()) { UseShellExecute = false }); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or FileNotFoundException) { Log.Write("The taskbar guard did not start, so the taskbar stays", ex); }
+        return _guard is not null;
+    }
+
+    public void PeekTaskbar() { _peek = true; _peekUntil = DateTime.UtcNow.AddSeconds(5); Look(); }
+
+    void Second()
+    {
+        if (_peek && DateTime.UtcNow > _peekUntil)
+        {
+            Native.GetCursorPos(out var p);   // stay while the mouse is down there or one of its menus is open
+            if (p.Y < Native.GetSystemMetrics(1) - 420 || Native.Class(Native.GetForegroundWindow()) is not ("Shell_TrayWnd" or "TopLevelWindowForOverflowXamlIsland" or "XamlExplorerHostIslandWindow") && p.Y < Native.GetSystemMetrics(1) - 60) _peek = false;
+        }
+        Look();
+        var n = DateTime.Now;
+        if (n.Minute != _minute) { _minute = n.Minute; Pill.Words(); _dock?.Minute(); if (Pill.Shown && DateTime.UtcNow - _coloursAt > TimeSpan.FromMinutes(5)) Colours(); DailyCheck(); }
+        if (Store.Now.Reminders.Count > 0 && Store.Now.Reminders.Where(r => r.Due <= n).MinBy(r => r.Due) is { } due) Pill.Say(due);
+    }
+
+    async void Colours()
+    {
+        _coloursAt = DateTime.UtcNow; bool accent = _accentUsed = Store.Now.UseWindowsAccent;
+        try { _scheme = await Task.Run(() => Wallpaper.Read(accent)); } catch (Exception ex) when (ex is ExternalException) { Log.Write("Could not read the wallpaper colours", ex); return; }
+        Make.Colours(_scheme); Pill.Colours(_scheme); _dock?.Colours(_scheme);
+    }
+
+    public void ToggleMic() { Audio.SetMicMuted(Audio.MicMuted != true); _dock?.Minute(); }
+    public void AddReminder(string text, DateTime due) => Store.Set(s => s with { Reminders = [.. s.Reminders, new(Guid.NewGuid(), text, due)] });
+    public void RemoveReminder(Guid id) => Store.Set(s => s with { Reminders = s.Reminders.Where(r => r.Id != id).ToList() });
+
+    public List<Pin> Pins { get { if (Store.Now.Pins is null) Store.Set(s => s with { Pins = FirstPins.Read() }); return Store.Now.Pins!; } }
+    public void Pin(string target, bool on) { var p = Pins.Where(x => !AppWindows.Same(x.Target, target)).ToList(); if (on) p.Add(new(AppWindows.Name(target), target)); Store.Set(s => s with { Pins = p }); Soon(); }
+
+    /// <summary>False when another program already uses that shortcut; the old one then stays.</summary>
+    public bool SetHotkey(int mods, int key)
+    {
+        Native.UnregisterHotKey(_hwnd, 1);
+        if (Native.RegisterHotKey(_hwnd, 1, (uint)mods | 0x4000, (uint)key)) { if (mods != Store.Now.HotkeyMods || key != Store.Now.HotkeyKey) Store.Set(s => s with { HotkeyMods = mods, HotkeyKey = key }); return true; }
+        Native.RegisterHotKey(_hwnd, 1, (uint)Store.Now.HotkeyMods | 0x4000, (uint)Store.Now.HotkeyKey); return false;
+    }
+
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", Approved = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+    public bool StartsWithWindows
+    {
+        get { using var r = Registry.CurrentUser.OpenSubKey(RunKey); using var a = Registry.CurrentUser.OpenSubKey(Approved); return r?.GetValue("Driftdock") is string && !(a?.GetValue("Driftdock") is byte[] { Length: > 0 } b && (b[0] & 1) == 1); }
+        set
+        {
+            using var r = Registry.CurrentUser.CreateSubKey(RunKey); using var a = Registry.CurrentUser.OpenSubKey(Approved, true);
+            if (value) r.SetValue("Driftdock", $"\"{Environment.ProcessPath}\""); else r.DeleteValue("Driftdock", false);
+            a?.DeleteValue("Driftdock", false);   // Task Manager's "disabled" mark would win otherwise
+        }
+    }
+
+    public void OpenSettings() { if (_settings is null) { _settings = new(this); _settings.Closed += (_, _) => _settings = null; _settings.Show(); } _settings.Activate(); }
+    public async Task<(UpdateAnswer, Release?)> CheckForUpdate() { var r = await Updates.Ask(Updates.Mine); NewVersion = r.Item2; Store.Set(s => s with { LastUpdateCheck = DateTime.UtcNow }); return r; }
+    async void DailyCheck()
+    {
+        if (!Store.Now.DailyUpdateCheck || Quiet || Store.Now.LastUpdateCheck is { } l && Math.Abs((DateTime.UtcNow - l).TotalHours) < 24) return;
+        if ((await CheckForUpdate()).Item2 is { } r && Store.Now.Reminders.All(x => !x.Text.StartsWith("Driftdock "))) AddReminder($"Driftdock {r.Version} is out: open Settings to update", DateTime.Now);
+    }
+}
