@@ -46,3 +46,11 @@ SHA-256 must match before it is run. An automatic daily check is off until switc
 
 ## Not in the first version
 Lyrics, unread badges, several screens, Windows 10.
+
+# File explorer (0.3, layout approved 2026-12-19)
+- **Where:** a Files tab in the pill for quick things, and its own glass window with tabs and one or two folders side by side.
+- **Safety:** copy, move, rename and delete all go through Windows' own file engine, so conflicts and protected places ask the usual questions. Delete means Recycle Bin; Windows asks first where there is none. Undo takes back the last move, rename or delete. Nothing is ever replaced silently.
+- **Search:** Driftdock keeps its own list of names and sizes per drive, in files on this PC only. A separate low-priority run of Driftdock makes it, so the app itself stays light. Results are checked against the disk before they are shown, and new files are added as they appear.
+- **Sizes:** the remembered size shows at once, then the visible folders are counted again in the background.
+- **Previews:** pictures, video, music, text and PDF, with Windows' own parts. A file is only read, never changed or run.
+- **Tests** use made-up files in a temporary folder only.
