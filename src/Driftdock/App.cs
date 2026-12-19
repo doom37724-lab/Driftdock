@@ -177,7 +177,8 @@ sealed class App : Application
         }
         Look();
         var n = DateTime.Now;
-        if (n.Minute != _minute) { _minute = n.Minute; Pill.Words(); _dock?.Minute(); if (Pill.Shown && DateTime.UtcNow - _coloursAt > TimeSpan.FromSeconds(50)) Colours();   // live wallpapers change without telling anyone DailyCheck(); }
+        // the colours are read again every minute: live wallpapers change without telling anyone
+        if (n.Minute != _minute) { _minute = n.Minute; Pill.Words(); _dock?.Minute(); if (Pill.Shown && DateTime.UtcNow - _coloursAt > TimeSpan.FromSeconds(50)) Colours(); DailyCheck(); }
         if (Store.Now.Reminders.Count > 0 && Store.Now.Reminders.Where(r => r.Due <= n).MinBy(r => r.Due) is { } due) Pill.Say(due);
     }
 
