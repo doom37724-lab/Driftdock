@@ -44,6 +44,7 @@ Your pinned and open apps. Click to open, switch or minimize, middle-click for a
 ## Good to know
 - It uses your main screen only.
 - It can't show unread counts on icons: Windows gives other apps no dependable way to read them.
+- Tested on one Windows 11 PC so far. Laptops and other screen scales have not been tried.
 - Reminders wait while something is full screen, and show up right after.
 
 ## Building it yourself
@@ -54,6 +55,9 @@ powershell -ExecutionPolicy Bypass -File tests\ui\run.ps1             # clicks t
 powershell -ExecutionPolicy Bypass -File tools\build-installer.ps1    # makes dist\Driftdock-Setup-*.exe
 ```
 Made with C# and WPF. Windows' own compositor draws and animates the glass, which is why it costs almost nothing. How it was planned: [docs/design.md](docs/design.md). What changed: [CHANGELOG.md](CHANGELOG.md).
+
+## Taking part
+Ideas and bug reports are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md) and [ACCESSIBILITY.md](ACCESSIBILITY.md). Driftdock was made with Claude Code.
 
 ## License
 [MIT](LICENSE). Found a security problem? See [SECURITY.md](SECURITY.md).
