@@ -7,6 +7,7 @@
     <AssemblyName>Driftdock</AssemblyName>
     <RootNamespace>Driftdock</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <TieredPGO>false</TieredPGO>
     <ApplicationIcon>driftdock.ico</ApplicationIcon>

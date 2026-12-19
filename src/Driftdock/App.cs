@@ -30,6 +30,7 @@ sealed class App : Application
     [STAThread]
     static void Main(string[] args)
     {
+        if (args is ["--scan", var root, var file]) { Environment.ExitCode = Files.Scan.Run(root, file); return; }
         using var one = new Mutex(true, @"Local\" + Tag, out bool first);
         using var open = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\" + Tag + ".Open");
         using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\" + Tag + ".Quit");

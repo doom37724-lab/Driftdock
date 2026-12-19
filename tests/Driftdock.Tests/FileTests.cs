@@ -45,3 +45,30 @@ public class ListingTests
     [Theory] [InlineData("ok.txt", true)] [InlineData("", false)] [InlineData("a:b", false)] [InlineData("con.txt", false)] [InlineData("com1", false)] [InlineData("end.", false)] [InlineData("comic", true)] [InlineData("..", false)]
     public void Names(string n, bool ok) => Assert.Equal(ok, Listing.BadName(n) is null);
 }
+
+public class IndexTests : IDisposable
+{
+    readonly string _d = Directory.CreateTempSubdirectory("dd-index").FullName, _out = Path.Combine(Path.GetTempPath(), "dd-" + Guid.NewGuid().ToString("N") + ".list");
+    public IndexTests()
+    {
+        void F(string p, int size) { p = Path.Combine(_d, p); Directory.CreateDirectory(Path.GetDirectoryName(p)!); File.WriteAllBytes(p, new byte[size]); }
+        F("Clips\\Final round.mp4", 5000); F("Clips\\old\\final_round_2.mp4", 700); F("Notes\\Überraschung.txt", 10); F("AppData\\final round.mp4", 3); F("Notes\\semifinal.txt", 1); Directory.CreateDirectory(Path.Combine(_d, "empty"));
+        Scan.Write(_d, _out);
+    }
+    public void Dispose() { Directory.Delete(_d, true); File.Delete(_out); }
+    List<string> Find(string words) { using var i = new Driftdock.Files.Index(_out); var q = new PriorityQueue<string, int>(); i.Find(Lists.Words(words), q, 50, default); var l = new List<string>(); while (q.TryDequeue(out var p, out _)) l.Add(Path.GetRelativePath(_d, p)); l.Reverse(); return l; }
+
+    [Fact] public void KnowsEverythingOnce() { using var i = new Driftdock.Files.Index(_out); Assert.Equal(10, i.Count); Assert.Equal(_d, i.Root); }
+    [Fact] public void FolderSizesAddUp()
+    {
+        using var i = new Driftdock.Files.Index(_out);
+        Assert.Equal((5714, 10), i.Measure(_d)); Assert.Equal((5700, 3), i.Measure(Path.Combine(_d, "clips"))); Assert.Equal((700, 1), i.Measure(Path.Combine(_d, "Clips", "old")));
+        Assert.Equal((0, 0), i.Measure(Path.Combine(_d, "empty"))); Assert.Null(i.Measure(Path.Combine(_d, "nope"))); Assert.Null(i.Measure(Path.Combine(_d, "Notes", "semifinal.txt"))); Assert.Null(i.Measure("Z:\\x"));
+    }
+    [Fact] public void BestMatchFirstAndProgramFoldersLast() => Assert.Equal([@"Clips\Final round.mp4", @"Clips\old\final_round_2.mp4", @"AppData\final round.mp4"], Find("ROUND final"));
+    [Fact] public void InsideAWordCountsLess() { var l = Find("final"); Assert.True(l.IndexOf(@"Notes\semifinal.txt") > l.IndexOf(@"Clips\old\final_round_2.mp4")); }
+    [Fact] public void OtherLettersWork() => Assert.Equal([@"Notes\Überraschung.txt"], Find("überr"));
+    [Fact] public void EveryWordMustBeThere() => Assert.Empty(Find("final pizza"));
+    [Fact] public void ADamagedListIsRefused() { var b = File.ReadAllBytes(_out); File.WriteAllBytes(_out, b[..^3]); Assert.Throws<InvalidDataException>(() => new Driftdock.Files.Index(_out)); }
+    [Fact] public void CountingNowAgrees() => Assert.Equal(5700, Sizes.Count(Path.Combine(_d, "Clips"), TimeSpan.FromSeconds(5), default));
+}
