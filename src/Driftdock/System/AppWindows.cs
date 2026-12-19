@@ -88,16 +88,23 @@ static class AppWindows
         var top = Native.GetLastActivePopup(h);
         Native.SetForegroundWindow(top != 0 && Native.IsWindowVisible(top) ? top : h);
     }
-    public static void Minimize(nint h) => Native.ShowWindowAsync(h, 6);
+    /// <summary>Minimizes it and gives the keyboard to the next window, as the Windows taskbar does.</summary>
+    public static void Minimize(nint h)
+    {
+        Native.ShowWindowAsync(h, 6); nint next = 0;
+        Native.EnumWindows((o, _) => { if (o == h || Native.IsIconic(o) || !Counts(o)) return true; Native.GetWindowThreadProcessId(o, out var pid); if (pid == Environment.ProcessId) return true; next = o; return false; }, 0);
+        if (next != 0) Native.SetForegroundWindow(next);
+    }
     /// <summary>Like clicking the X: the app can still ask about unsaved work.</summary>
     public static void Close(nint h) => Native.PostMessageW(h, 0x0112, 0xF060, 0);
 
     public static void Start(string target)
     {
+        Native.AllowSetForegroundWindow(-1);   // the new app may put itself in front, over a full-screen game too
         try
         {
             var i = target.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)
-                ? new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{target}\"") { UseShellExecute = false }
+                ? new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true }
                 : new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true, WorkingDirectory = File.Exists(target) ? Path.GetDirectoryName(target)! : "" };
             System.Diagnostics.Process.Start(i)?.Dispose();
         }

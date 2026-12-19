@@ -62,6 +62,7 @@ sealed class App : Application
             else if (Native.GetWindow(h, 4) == 0) Soon();
         };
         foreach (var (a, b) in new (uint, uint)[] { (3, 3), (0x16, 0x17), (0x8001, 0x8003), (0x8017, 0x8018) }) _hooks.Add(Native.SetWinEventHook(a, b, 0, _onEvent, 0, 0, 2));
+        _tidy.Tick += (_, _) => { _tidy.Stop(); if (!Pill.IsOpen) GC.Collect(2, GCCollectionMode.Aggressive, true, true); };
         _soon.Tick += (_, _) => { _soon.Stop(); ReadApps(); }; _tick.Tick += (_, _) => Second(); _tick.Start();
         SystemEvents.UserPreferenceChanged += Preference;
     }
@@ -106,12 +107,34 @@ sealed class App : Application
         return 0;
     }
 
+    /// <summary>The last window in front that isn't one of ours.</summary>
+    public nint LastFront { get; private set; }
+    (DateTime until, nint front, HashSet<nint> had)? _launch;
+    /// <summary>Opens something and makes sure its window ends up on top, over a full-screen game too, unless you went elsewhere meanwhile.</summary>
+    public void Launch(string target)
+    {
+        _launch = (DateTime.UtcNow.AddSeconds(12), LastFront, AppWindows.Read().SelectMany(a => a.Windows).ToHashSet());
+        AppWindows.Start(target); Soon();
+    }
+    void FollowThrough(List<OpenApp> open)
+    {
+        if (_launch is not var (until, front, had)) return;
+        if (DateTime.UtcNow > until) { _launch = null; return; }
+        var w = open.SelectMany(a => a.Windows).FirstOrDefault(h => !had.Contains(h)); if (w == 0) return;
+        _launch = null; var now = Native.GetForegroundWindow(); Native.GetWindowThreadProcessId(now, out var pid);
+        if (now == 0 || now == front || pid == Environment.ProcessId) AppWindows.Show(w);
+    }
+
+    readonly DispatcherTimer _tidy = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(8) };
+    /// <summary>A little after the panel closes, gives the memory it used back to Windows.</summary>
+    public void TidySoon() { _tidy.Stop(); _tidy.Start(); }
+
     void Soon() { if (!_soon.IsEnabled) _soon.Start(); }
     async void ReadApps()
     {
-        if (_dock is null || _reading || !_dock.Shown) return;
+        if (_reading || _launch is null && _dock is not { Shown: true }) return;
         _reading = true;
-        try { var open = Demo ? Pins.Take(3).Select(p => new OpenApp(p.Target, [1])).ToList() : await Task.Run(AppWindows.Read); _dock?.Refresh(open); }
+        try { var open = Demo ? Pins.Take(3).Select(p => new OpenApp(p.Target, [1])).ToList() : await Task.Run(AppWindows.Read); FollowThrough(open); _dock?.Refresh(open); }
         catch (Exception ex) when (ex is COMException or InvalidCastException) { Log.Write("Could not read the open apps", ex); }
         finally { _reading = false; }
     }
@@ -120,6 +143,7 @@ sealed class App : Application
     public void Look()
     {
         if (Pill is null) return;
+        var front = FullScreen.Window(); Native.GetWindowThreadProcessId(front, out var owner); if (front != 0 && owner != Environment.ProcessId) LastFront = front;
         var f = FullScreen.Read(); bool show = f != Front.FullScreen;
         if (!show && Pill.IsOpen) Pill.CloseUp(false);
         bool back = show && !Pill.Shown;
@@ -164,7 +188,7 @@ sealed class App : Application
         Make.Colours(_scheme); Pill.Colours(_scheme); _dock?.Colours(_scheme);
     }
 
-    public void ToggleMic() { Audio.SetMicMuted(Audio.MicMuted != true); _dock?.Minute(); }
+    public void ToggleMic() { Audio.SetMicMuted(Audio.MicMuted != true); _dock?.Minute(); if (!Pill.IsOpen && !Quiet && LastFront != 0) Native.SetForegroundWindow(LastFront); }
     public void AddReminder(string text, DateTime due) => Store.Set(s => s with { Reminders = [.. s.Reminders, new(Guid.NewGuid(), text, due)] });
     public void RemoveReminder(Guid id) => Store.Set(s => s with { Reminders = s.Reminders.Where(r => r.Id != id).ToList() });
 

@@ -30,13 +30,15 @@ abstract class GlassWindow : Window
     /// <summary>Where the two windows sit, in the units WPF uses. Asked again when the screen changes.</summary>
     protected abstract Rect Place();
     protected abstract void Ready();
+    /// <summary>True for a bar that becomes the active window when clicked, like the real taskbar. Only then may it put other apps in front.</summary>
+    protected virtual bool ActiveOnClick => false;
 
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
         var s = (HwndSource)PresentationSource.FromVisual(this); _me = s.Handle;
         s.CompositionTarget.BackgroundColor = Colors.Transparent;
-        Prepare(_me);
+        Prepare(_me); if (ActiveOnClick) Keyboard(true);
         // 0x200000: the glass window has no picture of its own, only what Windows' compositor draws
         _back = new(new HwndSourceParameters("Driftdock glass") { WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x200000 | 8 | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE });
         _glass = new(_back.Handle);

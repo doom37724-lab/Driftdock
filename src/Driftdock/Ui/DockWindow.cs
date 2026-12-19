@@ -43,6 +43,7 @@ sealed class DockWindow : GlassWindow
     int _inset;
     /// <summary>Real pixels to stay above the bottom: the taskbar's height when it is kept.</summary>
     public int Inset { set { if (_inset == value) return; _inset = value; Arrange(); } }
+    protected override bool ActiveOnClick => true;
     protected override Rect Place() => new(0, SystemParameters.PrimaryScreenHeight - WinH - _inset / Scale, SystemParameters.PrimaryScreenWidth, WinH);
     protected override void Ready() { UpdateLayout(); Fit(0); _first = false; }
     void Fit(int ms) { if (_bar.ActualWidth > 0) Shape(new((SystemParameters.PrimaryScreenWidth - _bar.ActualWidth) / 2, WinH - Gap - BarH, _bar.ActualWidth, BarH), 17, ms); }
@@ -58,7 +59,7 @@ sealed class DockWindow : GlassWindow
     /// <summary>Pinned apps first, in their own order, then the other open apps in the order they were opened.</summary>
     public void Refresh(List<OpenApp> open)
     {
-        var pins = _app.Pins; _front = FullScreen.Window();
+        var pins = _app.Pins; _front = _app.LastFront;
         var want = pins.Select(p => p.Target).ToList();
         want.AddRange(_items.Keys.Where(k => !want.Contains(k, StringComparer.OrdinalIgnoreCase) && open.Exists(o => AppWindows.Same(o.Target, k))));
         want.AddRange(open.Select(o => o.Target).Where(t => !want.Contains(t, StringComparer.OrdinalIgnoreCase)));
@@ -83,7 +84,7 @@ sealed class DockWindow : GlassWindow
         it = new Item { Target = target, Button = b, Dot = dot };
         void Grow(double to) { var a = new DoubleAnimation(to, TimeSpan.FromMilliseconds(130)) { EasingFunction = new QuadraticEase() }; size.BeginAnimation(ScaleTransform.ScaleXProperty, a); size.BeginAnimation(ScaleTransform.ScaleYProperty, a); }
         b.MouseEnter += (_, _) => Grow(1.14); b.MouseLeave += (_, _) => Grow(1);
-        b.MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Middle) AppWindows.Start(it.Target); };
+        b.MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Middle) _app.Launch(it.Target); };
         b.MouseRightButtonUp += (_, e) => { e.Handled = true; Menu(it, false); };
         Load(pic, target); return it;
     }
@@ -91,9 +92,8 @@ sealed class DockWindow : GlassWindow
 
     void Click(Item it)
     {
-        // _front was the window in front before the click: the dock itself never takes over
-        var front = FullScreen.Window();
-        if (it.Windows.Count == 0) AppWindows.Start(it.Target);
+        var front = _app.LastFront;   // the window that was in front before this click
+        if (it.Windows.Count == 0) _app.Launch(it.Target);
         else if (it.Windows.Count > 1) Menu(it, true);
         else if (it.Windows[0] == front && !Native.IsIconic(front)) AppWindows.Minimize(front);
         else AppWindows.Show(it.Windows[0]);
@@ -105,11 +105,11 @@ sealed class DockWindow : GlassWindow
         if (!onlyWindows)
         {
             if (it.Windows.Count > 0) m.Items.Add(new Separator { Height = 1, Margin = new(8, 4, 8, 4), Background = Make.Brush("Hover") });
-            m.Items.Add(Make.Item(it.Windows.Count > 0 ? "Open another" : "Open", () => AppWindows.Start(it.Target)));
+            m.Items.Add(Make.Item(it.Windows.Count > 0 ? "Open another" : "Open", () => _app.Launch(it.Target)));
             m.Items.Add(Make.Item(it.Pinned ? "Remove from dock" : "Keep in dock", () => _app.Pin(it.Target, !it.Pinned)));
             if (it.Windows.Count > 0) m.Items.Add(Make.Item(it.Windows.Count > 1 ? "Close all windows" : "Close", () => it.Windows.ForEach(AppWindows.Close)));
         }
         // a menu only closes on a click elsewhere when its window has the keyboard
-        Keyboard(true); Native.SetForegroundWindow(Handle); m.Closed += (_, _) => Keyboard(false); it.Menu = m; m.IsOpen = true;
+        Native.SetForegroundWindow(Handle); it.Menu = m; m.IsOpen = true;
     }
 }

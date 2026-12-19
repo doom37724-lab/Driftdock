@@ -110,9 +110,9 @@ sealed class PillWindow : GlassWindow
     public void CloseUp(bool back)
     {
         if (!IsOpen) return;
-        _look = Look.Small; _tabs[_tab].Hidden(); _over = IsMouseOver; Show(Rest, 300); Keyboard(false);
+        _tabs[_tab].Hidden(); _over = IsMouseOver; Show(Rest, 300); Keyboard(false);
         if (back && !App.Quiet && _before != 0 && Native.IsWindow(_before)) Native.SetForegroundWindow(_before);
-        _app.Look();
+        _app.Look(); _app.TidySoon();
     }
     void Go(int n) { if (n == _tab && _page.Content is not null && IsOpen) return; if (_page.Content is not null) _tabs[_tab].Hidden(); _tab = n; Page(); Show(Look.Open, 260); FocusPage(); }
     void Page()

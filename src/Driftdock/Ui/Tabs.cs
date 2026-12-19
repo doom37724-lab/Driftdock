@@ -158,7 +158,7 @@ sealed class SearchTab(App app) : Tab(app)
     }
     static async void Load(Image i, string target) => i.Source = await Task.Run(() => Icons.Get(target, 32));
     void Mark() { for (int i = 0; i < _list.Children.Count; i++) ((Button)_list.Children[i]).Background = i == _at && _box.Text.Length > 0 ? Make.Brush("Hover") : Brushes.Transparent; }
-    void Open(Found f) { App.Pill.CloseUp(false); AppWindows.Start(f.Target); }
+    void Open(Found f) { App.Pill.CloseUp(false); App.Launch(f.Target); }
 }
 
 sealed class NotesTab(App app) : Tab(app)

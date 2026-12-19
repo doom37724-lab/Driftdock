@@ -58,7 +58,8 @@ Put $pillUi "New reminder" "buy milk"; Start-Sleep -Milliseconds 300; Key $pill 
 Start-Sleep -Milliseconds 500; if ($Out) { [W]::Shot($pill, "$Out\t-notes.png") }
 Press $pillUi "Quick controls"; Start-Sleep 1; Press $pillUi "Video mode"; Check "video mode is remembered" (Until { (Settings).VideoMode -eq $true })
 if ($Out) { [W]::Shot($pill, "$Out\t-quick.png") }
-Press $pillUi "Video mode"; Key $pill 0x1B; Check "Esc closes it" (Until { [W]::Height($pill) -lt 70 })
+Press $pillUi "Video mode"; Key $pill 0x1B; Check "Esc closes it" (Until { [W]::Height($pill) -lt 70 }); Start-Sleep 1
+Check "closed pill shows no leftovers of the panel" ($null -eq (Named $pillUi "Quick controls"))
 
 # manners
 [void][W]::ShowWindow($win, 3); [void][W]::SetForegroundWindow($win); Start-Sleep 2
