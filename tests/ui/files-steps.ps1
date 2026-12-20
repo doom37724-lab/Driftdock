@@ -50,6 +50,10 @@ Press "Undo the last move, rename or delete (Ctrl+Z)"; Check "rename undone" (Un
 Pick "Shopping list.txt"; Pick "Video ideas.md" -Add; Key 0x2E; Check "two files go to the Recycle Bin" (Until { -not (Test-Path "$dir\Documents\Shopping list.txt") -and -not (Test-Path "$dir\Documents\Video ideas.md") }); Say "        now: $(Left) / $(Get-ChildItem "$dir\Documents" -Name) / windows: $(Get-Process DriftdockFiles | ForEach-Object { $_.MainWindowTitle })"; Shot "delete"; Start-Sleep -Milliseconds 600
 Press "Undo the last move, rename or delete (Ctrl+Z)"; Check "both come back" (Until { (Test-Path "$dir\Documents\Shopping list.txt") -and (Test-Path "$dir\Documents\Video ideas.md") }); Start-Sleep -Milliseconds 600
 
+Pick "Shopping list.txt"; Key 0x71; [void](Until { $null -ne (Named "New name" $Ct::Edit) }); Put "New name" "Groceries.txt"; Press "Rename"; [void](Until { (Left) -like "*Groceries.txt*" }); Start-Sleep -Milliseconds 600
+Pick "Groceries.txt"; Key 0x2E; [void](Until { -not (Test-Path "$dir\Documents\Groceries.txt") }); Start-Sleep -Milliseconds 600
+foreach ($i in 1, 2) { Press "Undo the last move, rename or delete (Ctrl+Z)"; Start-Sleep -Milliseconds 1200 }; Check "two jobs are taken back one after the other" (Until { (Test-Path "$dir\Documents\Shopping list.txt") -and -not (Test-Path "$dir\Documents\Groceries.txt") }); Start-Sleep -Milliseconds 600
+
 # previews
 foreach ($f in "Shopping list.txt", "Poster.pdf", "Poster.png") { Pick $f; Key 0x20; Check "big preview of $f" (Until { $null -ne (Named "Close the preview" $Ct::Button) }); Start-Sleep 2; Shot ("look-" + $f.Split(".")[-1]); Key 0x1B; Check "Esc closes it" (Until { $null -eq (Named "Close the preview" $Ct::Button) }) }
 Press "Music"; Start-Sleep 1; Pick "Evening tide.wav"; Key 0x20; Start-Sleep 2; Check "a song shows its time" ($null -ne (Named "Place in the file" $Ct::Slider)); Shot "look-wav"; Key 0x20; Check "Space closes it" (Until { $null -eq (Named "Close the preview" $Ct::Button) })
