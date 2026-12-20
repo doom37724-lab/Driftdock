@@ -80,7 +80,7 @@ sealed class Pane : Border
     {
         if (Directory.Exists(Folder)) { Watch(); Refresh(); return; }
         var up = Folder; while (!Directory.Exists(up) && Path.GetDirectoryName(up) is { } p) up = p;
-        if (!Results) Set(Directory.Exists(up) ? up : Places.Home, null); else Folder = up;
+        if (!Results) Set(Directory.Exists(up) ? up : Places.Home, null); else { Folder = up; Watch(); }
     }
 
     void Watch()
@@ -197,6 +197,8 @@ sealed class Pane : Border
     static Row? Under(object? source) { var d = source as DependencyObject; while (d is not null and not ListBoxItem) d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d); return (d as ListBoxItem)?.DataContext as Row; }
     static bool OnBar(object? source) { var d = source as DependencyObject; while (d is not null) { if (d is System.Windows.Controls.Primitives.ScrollBar) return true; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d); } return false; }
 
+    /// <summary>The pressed line as it is now: the list may have been read again since.</summary>
+    Row? Pressed => _downOn is { } d ? _rows.Find(x => x.E.Path == d.E.Path) : null;
     void Press(object s, MouseButtonEventArgs e)
     {
         _down = null; _keepOthers = false; if (OnBar(e.OriginalSource)) return;
@@ -206,12 +208,12 @@ sealed class Pane : Border
         // pressing on one of several chosen files must not drop the others: it may be the start of a drag
         _toggle = Keyboard.Modifiers == ModifierKeys.Control; if ((Keyboard.Modifiers == ModifierKeys.None && _list.SelectedItems.Count > 1 || _toggle) && _list.SelectedItems.Contains(r)) { _keepOthers = true; e.Handled = true; _list.Focus(); }
     }
-    void Release(object s, MouseButtonEventArgs e) { if (_keepOthers && _downOn is { } r) { if (_toggle) _list.SelectedItems.Remove(r); else Pick([r]); } _down = null; _keepOthers = false; }
+    void Release(object s, MouseButtonEventArgs e) { if (_keepOthers && Pressed is { } r) { if (_toggle) _list.SelectedItems.Remove(r); else Pick([r]); } _down = null; _keepOthers = false; }
     void Drag(object s, MouseEventArgs e)
     {
-        if (_down is not { } p || e.LeftButton != MouseButtonState.Pressed || _downOn is not { } r) return;
+        if (_down is not { } p || e.LeftButton != MouseButtonState.Pressed || _downOn is null) return;
         var d = e.GetPosition(this) - p; if (Math.Abs(d.X) < 6 && Math.Abs(d.Y) < 6) return;
-        _down = null; _keepOthers = false; if (!_list.SelectedItems.Contains(r)) Pick([r]);
+        _down = null; _keepOthers = false; if (Pressed is not { } r) return; if (!_list.SelectedItems.Contains(r)) Pick([r]);
         // what the other side says it did is not acted on: Driftdock never deletes because of a drag
         Own = true; try { DragDrop.DoDragDrop(_list, FileClip.Data(Selected.Select(x => x.Path).ToList(), false), DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link); } catch (System.Runtime.InteropServices.COMException) { } finally { Own = false; }
         _w.Say("");

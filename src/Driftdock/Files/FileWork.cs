@@ -71,7 +71,12 @@ public static class FileWork
             if (was.there is not null && Same(was.there, to)) return 0;
             _steps.Add(new(d, was.from, to)); return 0;
         }
-        public int PreRenameItem(uint f, IShellItem i, nint n) => Before(i); public int PostRenameItem(uint f, IShellItem i, nint n, int hr, IShellItem? made) => After(Did.Renamed, hr, made);
+        public int PreRenameItem(uint f, IShellItem i, nint n)
+        {
+            var from = Path(i); var target = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(from) ?? "", Marshal.PtrToStringUni(n) ?? "");
+            return Before(i, Directory.Exists(from) && Directory.Exists(target) && !Same(from, target) ? target : null);
+        }
+        public int PostRenameItem(uint f, IShellItem i, nint n, int hr, IShellItem? made) => After(Did.Renamed, hr, made);
         public int PreDeleteItem(uint f, IShellItem i) => Before(i); public int PostDeleteItem(uint f, IShellItem i, int hr, IShellItem? made) => After(Did.Deleted, hr, made);
         public int PreMoveItem(uint f, IShellItem i, IShellItem to, nint n)
         {
@@ -123,7 +128,13 @@ public static class FileWork
         Run(owner, AllowUndo | NoMkdirAsk, op => { var d = Item(to); foreach (var w in what.Where(w => !Same(Path.GetDirectoryName(w), to))) op.MoveItem(Item(w), d, null, null); });
 
     public static Task<Outcome> Rename(string what, string name, nint owner) => Run(owner, AllowUndo, op => op.RenameItem(Item(what), name, null));
-    public static Task<Outcome> Delete(IReadOnlyList<string> what, nint owner) => Run(owner, AllowUndo | Recycle | NoAsk | WarnForGood, op => { foreach (var w in what) op.DeleteItem(Item(w), null); });
+    public static Task<Outcome> Delete(IReadOnlyList<string> what, nint owner) => Run(owner, AllowUndo | Recycle | NoAsk | WarnForGood, op => { foreach (var w in Outer(what)) op.DeleteItem(Item(w), null); });
+    /// <summary>Leaves out what is inside another thing on the list: it goes, and comes back, with that folder.</summary>
+    internal static List<string> Outer(IReadOnlyList<string> what)
+    {
+        var all = what.Select(w => w.TrimEnd('\\')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return what.Where(w => { for (var p = Path.GetDirectoryName(w.TrimEnd('\\')); p is not null; p = Path.GetDirectoryName(p)) if (all.Contains(p)) return false; return true; }).ToList();
+    }
     public static Task<Outcome> NewFolder(string where, string name, nint owner) => Run(owner, AllowUndo | NewNameIfTaken, op => op.NewItem(Item(where), 0x10, name, null, null));
 
     public static bool Same(string? a, string? b) => string.Equals(a?.TrimEnd('\\'), b?.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);

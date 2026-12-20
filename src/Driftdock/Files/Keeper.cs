@@ -99,16 +99,16 @@ sealed class Keeper : IDisposable
     void Write()
     {
         if (_fresh.IsEmpty) return;
-        var s = new StringBuilder(); var now = DateTime.UtcNow.Ticks; var had = new HashSet<string>(StringComparer.OrdinalIgnoreCase); const int most = 5000;
+        var s = new StringBuilder(); var now = DateTime.UtcNow.Ticks; var had = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var from = new HashSet<string>(StringComparer.OrdinalIgnoreCase); const int most = 5000;
         while (had.Count < most && _fresh.TryDequeue(out var f))
         {
-            if (!Put(f.path) || !Directory.Exists(f.path)) continue;
+            from.Add(f.root); if (!Put(f.path) || !Directory.Exists(f.path)) continue;
             // a folder that was moved or renamed brings everything in it along
             int n = 0; try { foreach (var c in Below(f.root, f.path)) { if (++n > most) { _missed[f.root] = true; break; } Put(c); } } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _missed[f.root] = true; }
         }
         Directory.CreateDirectory(Lists.Folder);
         if (new FileInfo(Lists.Changes) is { Exists: true, Length: > 8_000_000 }) { foreach (var r in Lists.Roots()) _missed[r] = true; return; }   // enough: the next list has it all
-        File.AppendAllText(Lists.Changes, s.ToString());
+        try { File.AppendAllText(Lists.Changes, s.ToString()); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { foreach (var r in from) _missed[r] = true; throw; }
         bool Put(string p) { if (!had.Add(p)) return false; s.Append(now).Append('\t').Append(p).Append('\n'); return true; }
     }
     static FileSystemEnumerable<string> Below(string root, string folder) => new(folder, (ref FileSystemEntry e) => e.ToFullPath(), new() { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 })

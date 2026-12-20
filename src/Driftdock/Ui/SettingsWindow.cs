@@ -95,7 +95,7 @@ sealed class SettingsWindow : Window
 
     async void Check()
     {
-        if (_new is { } r) { await Install(r); return; }
+        if (_new is { } r) { _check.IsEnabled = false; try { await Install(r); } finally { _check.IsEnabled = true; } return; }
         _check.IsEnabled = false; _news.Text = "Asking GitHub...";
         var (answer, rel) = await _app.CheckForUpdate(); _check.IsEnabled = true;
         if (answer == UpdateAnswer.Newer) Newer(rel!); else _news.Text = answer == UpdateAnswer.Newest ? "You have the newest version." : "Could not reach GitHub. Try again later.";
@@ -103,12 +103,10 @@ sealed class SettingsWindow : Window
     void Newer(Release r) { _new = r; _news.Text = $"Driftdock {r.Version} is out."; ((TextBlock)_check.Content).Text = "Download and install"; }
     async Task Install(Release r)
     {
-        _check.IsEnabled = false;
         var f = await _app.Updates.Download(r, System.IO.Path.Combine(Store.Folder, "update"), new Progress<double>(p => _news.Text = $"Downloading {p * 100:0}%"));
-        _check.IsEnabled = true;
         if (f is null) { _news.Text = "The download failed or was damaged, so it was thrown away. Nothing changed."; return; }
         FilesApp.CloseAll(); for (int i = 0; i < 100 && FilesApp.Running; i++) { _news.Text = "Waiting for the file window to close..."; await Task.Delay(200); }
-        if (FilesApp.Running) { _news.Text = "The file window is still busy. Try again when it's done."; return; }
+        if (FilesApp.Running) { FilesApp.Stay(); _news.Text = "The file window is still busy. Try again when it's done."; return; }
         _news.Text = "Installing. Driftdock closes for a moment and opens again.";
         try { Process.Start(new ProcessStartInfo(f, "/SILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE") { UseShellExecute = true })?.Dispose(); _app.Shutdown(); }
         catch (System.ComponentModel.Win32Exception ex) { Log.Write("The installer did not start", ex); _news.Text = "Windows would not start the installer. Nothing changed."; }

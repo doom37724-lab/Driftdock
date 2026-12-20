@@ -51,13 +51,13 @@ sealed class Glance : Border
 /// <summary>The big preview over the whole window (Space).</summary>
 sealed class Viewer : Grid, IDisposable
 {
-    readonly TextBlock _name = Make.Text("", 14, bold: true); readonly ContentControl _stage = new() { Focusable = false, Margin = new(24, 4, 24, 20) }; MediaElement? _media; DispatcherTimer? _tick; FileStream? _paper; int _turn;
+    readonly TextBlock _name = Make.Text("", 14, bold: true); readonly ContentControl _stage = new() { Focusable = false, Margin = new(24, 4, 24, 20) }; MediaElement? _media; DispatcherTimer? _tick; FileStream? _paper; Entry? _shown; int _turn;
 
     public Viewer(FilesWindow w)
     {
         Focusable = true; FocusVisualStyle = null; Background = Brushes.Transparent; RowDefinitions.Add(new() { Height = new(52) }); RowDefinitions.Add(new());
         var top = Make.Columns(Make.Star(), GridLength.Auto, GridLength.Auto); top.Margin = new(26, 8, 16, 0); top.Children.Add(_name.At(0, 0));
-        var open = Make.Button(Make.Text("Open", 13), "Open this file", () => { if (w.Active.Selected is [var e]) { w.Look(); w.Open(w.Active, e); } }, false); open.Background = Make.Brush("Field"); open.Padding = new(14, 8, 14, 8); open.Focusable = false;
+        var open = Make.Button(Make.Text("Open", 13), "Open this file", () => { if (_shown is { } e) { w.Look(); w.Open(w.Active, e); } }, false); open.Background = Make.Brush("Field"); open.Padding = new(14, 8, 14, 8); open.Focusable = false;
         var x = Make.Button(Make.Icon("\uE8BB", 12), "Close the preview", w.Look, false); x.Width = 38; x.Height = 34; x.Margin = new(8, 0, 0, 0); x.Focusable = false;
         foreach (var b in new[] { open, x }) System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(b, true);
         top.Children.Add(open.At(0, 1)); top.Children.Add(x.At(0, 2)); Children.Add(top.At(0)); Children.Add(_stage.At(1));
@@ -67,7 +67,7 @@ sealed class Viewer : Grid, IDisposable
 
     public async void Show(Entry e)
     {
-        Stop(); int turn = ++_turn; _name.Text = e.Name; _stage.Content = null; if (e.IsFolder) { Plain(e, null); return; }
+        Stop(); int turn = ++_turn; _shown = e; _name.Text = e.Name; _stage.Content = null; if (e.IsFolder) { Plain(e, null); return; }
         var away = await Task.Run(() => Peek.Away(e.Path)); if (away != false) { if (turn == _turn) Plain(e, away == true ? "This file is only in the cloud. Open it to download it." : "This file is gone, or it can't be read."); return; }
         if (turn != _turn) return;
         switch (Peek.Of(e.Name))

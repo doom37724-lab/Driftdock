@@ -26,7 +26,7 @@ sealed partial class FilesWindow
     {
         _jobs++; var held = going is null ? [] : Panes.Where(p => p.Hold(going)).ToList();
         try { return await job(); }
-        finally { if (--_jobs == 0 && _closing) _ = Dispatcher.BeginInvoke(Close); else held.ForEach(p => p.Resume()); }
+        finally { if (--_jobs == 0 && _closing) _ = Dispatcher.BeginInvoke(Close); else { var open = Panes.ToHashSet(); held.Where(open.Contains).ToList().ForEach(p => p.Resume()); } }
     }
 
     /// <summary>Files were dropped. What an archive program or mail app puts in the temp folder is gone right after the drop, so that is waited for.</summary>
@@ -61,7 +61,7 @@ sealed partial class FilesWindow
 
     async void Undo()
     {
-        if (_undoing || _undo.Count == 0) return; _undoing = true; _undoButton.IsEnabled = false; var steps = _undo.Pop(); Say("Putting it back...");
+        if (_undoing || _undo.Count == 0) return; if (_jobs > 0) { Say("Wait until the other job is done."); return; } _undoing = true; _undoButton.IsEnabled = false; var steps = _undo.Pop(); Say("Putting it back...");
         try
         {
             bool ok = await Work(() => FileWork.Undo(steps, _h), steps.Select(s => s.To).ToList());

@@ -19,6 +19,8 @@ sealed class StartWindow : GlassWindow
     List<Found> _found = []; readonly List<Button> _lines = []; int _at, _turn; bool _apps; nint _before; DateTime _closed; double _inset;
 
     public bool IsOpen { get; private set; }
+    /// <summary>How far the dock sits above the bottom.</summary>
+    public double Inset { set { if (_inset == value) return; _inset = value; Arrange(); Ready(); } }
 
     public StartWindow(App app, double inset)
     {
@@ -47,7 +49,7 @@ sealed class StartWindow : GlassWindow
     public void Toggle(bool click) { if (IsOpen) Close(!click); else if (!click || DateTime.UtcNow - _closed > TimeSpan.FromMilliseconds(350)) Open(); }
     void Open()
     {
-        IsOpen = true; _hide.Stop(); _before = Native.GetForegroundWindow(); _apps = false; _who.Text = _app.Store.Now.VideoMode || App.Test ? "You" : Native.Who();
+        IsOpen = true; _hide.Stop(); _before = Native.GetForegroundWindow(); Native.GetWindowThreadProcessId(_before, out var pid); if (pid == Environment.ProcessId) _before = _app.LastFront; _apps = false; _who.Text = _app.Store.Now.VideoMode || App.Test ? "You" : Native.Who();
         Shape(Panel(false), 24, 0); Shown = true; OnTop(); Shape(Panel(true), 24, 260); Make.Fade(_all, 1, 170, 60);
         if (_box.Text.Length > 0) _box.Clear(); else Type(); _scroll.ScrollToTop(); _ = Fresh();
         if (App.Quiet) return; Keyboard(true); Activate(); Native.SetForegroundWindow(Handle); _box.Focus();
@@ -59,7 +61,7 @@ sealed class StartWindow : GlassWindow
         if (!IsOpen) return; IsOpen = false; _closed = DateTime.UtcNow; _turn++; _wait.Stop(); Make.Fade(_all, 0, 110); Shape(Panel(false), 24, 170); _hide.Start(); Keyboard(false);
         if (back && !App.Quiet && _before != 0 && Native.IsWindow(_before)) Native.SetForegroundWindow(_before); _app.TidySoon(); _ = Task.Run(Driftdock.Files.Lists.Close);
     }
-    void Go(Found f) { Close(false); if (!f.IsApp && System.IO.Directory.Exists(f.Target)) _app.OpenFiles(f.Target); else _app.Launch(f.Target); }
+    void Go(Found f) { if (!IsOpen) return; Close(false); if (!f.IsApp && System.IO.Directory.Exists(f.Target)) _app.OpenFiles(f.Target); else _app.Launch(f.Target); }
 
     void Keys(object s, KeyEventArgs e)
     {
@@ -99,7 +101,7 @@ sealed class StartWindow : GlassWindow
     List<Pin> Pins => _app.Store.Now.StartPins ?? First.Select(n => Search.All.Find(a => a.Name == n)).OfType<Found>().Select(a => new Pin(a.Name, a.Target)).ToList();
     async void Home()
     {
-        int turn = _turn; _body.Children.Clear(); _lines.Clear(); Head("Pinned", "All apps", () => { _apps = true; _scroll.ScrollToTop(); Type(); });
+        int turn = _turn; _body.Children.Clear(); _lines.Clear(); Head("Pinned", "All apps", () => { _apps = true; _scroll.ScrollToTop(); Type(); if (!App.Quiet) _box.Focus(); });
         var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 6 }; _body.Children.Add(grid); var icons = new List<(Image, string)>();
         foreach (var p in Pins.Take(Pinned)) grid.Children.Add(Tile(p, icons));
         if (grid.Children.Count == 0) _body.Children.Add(Make.Text("Right-click an app and choose Pin to Start", 12.5, "Faint"));
@@ -116,7 +118,7 @@ sealed class StartWindow : GlassWindow
     }
     void All()
     {
-        _body.Children.Clear(); _lines.Clear(); Head("All apps", "Back", () => { _apps = false; _scroll.ScrollToTop(); Type(); }); var icons = new List<(Image, string)>();
+        _body.Children.Clear(); _lines.Clear(); Head("All apps", "Back", () => { _apps = false; _scroll.ScrollToTop(); Type(); if (!App.Quiet) _box.Focus(); }); var icons = new List<(Image, string)>();
         foreach (var g in Search.All.GroupBy(a => a.Name.Length > 0 && char.IsLetter(a.Name[0]) ? char.ToUpperInvariant(a.Name[0]).ToString() : "#").OrderBy(g => g.Key, StringComparer.CurrentCulture))
         {
             var h = Make.Text(g.Key, 12.5, "Accent", true); h.Margin = new(10, 8, 0, 4); _body.Children.Add(h); var three = new System.Windows.Controls.Primitives.UniformGrid { Columns = 3 }; _body.Children.Add(three);
@@ -136,7 +138,8 @@ sealed class StartWindow : GlassWindow
     {
         e.Handled = true; var pins = Pins; bool on = pins.Exists(p => AppWindows.Same(p.Target, f.Target)); var m = new ContextMenu { PlacementTarget = b };
         m.Items.Add(Make.Item("Open", () => Go(f)));
-        m.Items.Add(Make.Item(on ? "Remove from Start" : "Pin to Start", () => Set(on ? pins.Where(p => !AppWindows.Same(p.Target, f.Target)) : pins.Append(new(f.Name, f.Target)))));
+        if (!on && pins.Count >= Pinned) m.Items.Add(new MenuItem { Header = $"Start is full ({Pinned} apps)", IsEnabled = false });
+        else m.Items.Add(Make.Item(on ? "Remove from Start" : "Pin to Start", () => Set(on ? pins.Where(p => !AppWindows.Same(p.Target, f.Target)) : pins.Append(new(f.Name, f.Target)))));
         if (on && !AppWindows.Same(pins[0].Target, f.Target)) m.Items.Add(Make.Item("Move to front", () => Set(pins.Where(p => !AppWindows.Same(p.Target, f.Target)).Prepend(new(f.Name, f.Target)))));
         bool dock = _app.Pins.Exists(p => AppWindows.Same(p.Target, f.Target)); m.Items.Add(Make.Item(dock ? "Remove from dock" : "Keep in dock", () => _app.Pin(f.Target, !dock))); m.IsOpen = true;
     };

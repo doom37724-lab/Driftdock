@@ -108,7 +108,7 @@ static class Search
             foreach (var l in new DirectoryInfo(Environment.GetFolderPath(Environment.SpecialFolder.Recent)).EnumerateFiles("*.lnk").OrderByDescending(f => f.LastWriteTimeUtc).Take(60))
             {
                 string t = shell.CreateShortcut(l.FullName).TargetPath;
-                if (string.IsNullOrEmpty(t) || t.StartsWith(@"\\") || !File.Exists(t) || list.Exists(x => AppWindows.Same(x.Target, t))) continue;
+                if (string.IsNullOrEmpty(t) || t.StartsWith(@"\\") || Path.GetPathRoot(t) is { Length: 3 } root && new DriveInfo(root).DriveType == DriveType.Network || !File.Exists(t) || list.Exists(x => AppWindows.Same(x.Target, t))) continue;
                 list.Add(new(Path.GetFileName(t), Path.GetDirectoryName(t) ?? "", t, false));
                 if (list.Count == most) break;
             }

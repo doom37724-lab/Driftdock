@@ -39,7 +39,13 @@ sealed class App : Application
         using var open = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\" + Tag + ".Open");
         using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\" + Tag + ".Quit");
         bool leave = args.Contains("--quit"); if (leave) FilesApp.CloseAll();   // the installer asks this before it replaces the files
-        if (!first || leave) { if (!first) { Native.AllowSetForegroundWindow(-1); (leave ? quit : open).Set(); } return; }   // already running: ask that one to open its pill
+        if (!first || leave)
+        {
+            if (!first) { Native.AllowSetForegroundWindow(-1); (leave ? quit : open).Set(); }
+            for (int i = 0; leave && i < 60 && FilesApp.Running; i++) Thread.Sleep(200);
+            if (leave) FilesApp.Stay();   // a long copy goes on, and the file window can be opened again
+            return;
+        }   // already running: ask that one to open its pill
         var app = new App();
         var wait = ThreadPool.RegisterWaitForSingleObject(open, (_, _) => app.Dispatcher.BeginInvoke(() => { if (Quiet && app._start is { IsOpen: true } s) { s.Close(false); app.OpenSettings(); } else if (Quiet) app.Pill?.NextPicture(); else app.Pill?.Open(); }), null, -1, false);
         var end = ThreadPool.RegisterWaitForSingleObject(quit, (_, _) => app.Dispatcher.BeginInvoke(app.Shutdown), null, -1, true);
@@ -92,7 +98,7 @@ sealed class App : Application
         if (!Store.Now.OwnStart) { Native.Press(0x5B); return; }
         if (_front == Front.FullScreen && _start is not { IsOpen: true }) return;
         if (_start is null) { _start = new(this, (_dock?.Lift ?? 0)); _start.Show(); _start.Colours(_scheme); _start.Shown = false; }
-        _start.Toggle(click);
+        _start.Inset = _dock?.Lift ?? 0; _start.Toggle(click);
     }
 
     /// <summary>Puts the settings to work.</summary>
@@ -165,7 +171,7 @@ sealed class App : Application
         var front = FullScreen.Window(); Native.GetWindowThreadProcessId(front, out var owner); if (front != 0 && owner != Environment.ProcessId) LastFront = front;
         var f = _front = FullScreen.Read(); bool show = f != Front.FullScreen;
         if (!show) { if (Pill.IsOpen) Pill.CloseUp(false); _start?.Close(false); }
-        if (!Quiet && !Test) WinKey.On = show && Store.Now is { OwnStart: true, DockOn: true };
+        if (!Quiet && !Test) WinKey.On = show && Native.Class(front) != "Windows.UI.Core.CoreWindow" && Store.Now is { OwnStart: true, DockOn: true };
         bool back = show && !Pill.Shown;
         Pill.Shown = show; Pill.Tuck(f == Front.Maximized && Store.Now.TuckOverMaximized);
         if (_dock is not null) _dock.Shown = show && !_peek;

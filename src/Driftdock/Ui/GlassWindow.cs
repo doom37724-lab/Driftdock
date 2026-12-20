@@ -108,6 +108,7 @@ abstract class GlassWindow : Window
 
     protected virtual nint Message(nint h, int msg, nint w, nint l, ref bool handled)
     {
+        if (msg == 0x112 && (w & 0xFFF0) == 0xF060) { handled = true; return 0; }   // Alt+F4 must not take a bar away
         if (msg is 0x7E or 0x2E0) Dispatcher.BeginInvoke(Moved, DispatcherPriority.Background);   // the screen changed size or scale
         return 0;
     }

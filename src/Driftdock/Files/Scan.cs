@@ -54,6 +54,7 @@ static class Scan
             catch (Exception ex) when (f.rec != 0 && ex is (IOException or UnauthorizedAccessException)) { }   // gone or locked meanwhile
             count[fi] = size.Count - first[fi];
         }
+        if (!Directory.Exists(root)) throw new IOException("The drive went away while it was being listed");
         int n = size.Count; var total = new int[first.Count]; at.Add(names.Count);
         for (int i = n - 1; i > 0; i--)   // children always come after their folder
         {

@@ -157,7 +157,7 @@ static class Lists
         var best = new PriorityQueue<string, int>();
         lock (Gate)
         {
-            foreach (var i in Open().ToList()) try { i.Find(words, best, most * 2, stop); } catch (Exception ex) when (ex is IndexOutOfRangeException or ArgumentException) { Drop(i, ex); }
+            foreach (var i in Open().ToList()) try { i.Find(words, best, Math.Max(most * 2, 500), stop); } catch (Exception ex) when (ex is IndexOutOfRangeException or ArgumentException) { Drop(i, ex); }
             foreach (var p in Fresh()) if (Index.Score(Path.GetFileName(p), words) is > 0 and var s) best.Enqueue(p, s + 60);   // new things are often what you want
         }
         var sorted = new List<string>(); while (best.TryDequeue(out var p, out _)) sorted.Add(p); sorted.Reverse();

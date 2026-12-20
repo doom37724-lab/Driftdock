@@ -25,6 +25,18 @@ public class FileWorkTests : IDisposable
         Assert.True(await FileWork.Undo(r.Steps, 0)); Assert.Equal("d", File.ReadAllText(A + "\\sub\\deep.txt")); Assert.Equal("x", File.ReadAllText(A + "\\sub\\inner\\x.txt"));
         Assert.Equal("was here before", File.ReadAllText(B + "\\sub\\mine.txt")); Assert.False(File.Exists(B + "\\sub\\deep.txt")); Assert.False(File.Exists(A + "\\sub\\mine.txt"));
     }
+    [Fact] public async Task UndoOfARenameIntoAnotherFolderLeavesThatFolderAlone()
+    {
+        Both(); Directory.Move(B + "\\sub", A + "\\kept"); FileWork.SayYes = true; Outcome r;
+        try { r = await FileWork.Rename(A + "\\sub", "kept", 0); } finally { FileWork.SayYes = false; }
+        await FileWork.Undo(r.Steps, 0); Assert.Equal("was here before", File.ReadAllText(A + "\\kept\\mine.txt"));
+        Assert.True(File.Exists(A + "\\sub\\deep.txt") || File.Exists(A + "\\kept\\deep.txt") || Directory.GetFiles(A, "deep.txt", SearchOption.AllDirectories).Length == 1);
+    }
+    [Fact] public async Task AFileAndItsFolderDeletedTogetherBothComeBack()
+    {
+        var r = await FileWork.Delete([A + "\\sub\\deep.txt", A + "\\sub"], 0); Assert.False(Directory.Exists(A + "\\sub"));
+        Assert.True(await FileWork.Undo(r.Steps, 0)); Assert.Equal("d", File.ReadAllText(A + "\\sub\\deep.txt"));
+    }
     /// <summary>Set DRIFTDOCK_OTHER_DRIVE to an empty folder on another drive to run this one.</summary>
     [Fact] public async Task ToAnotherDriveAndBack()
     {

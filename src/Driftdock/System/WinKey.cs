@@ -23,7 +23,7 @@ static class WinKey
 
     /// <summary>Two key codes no keyboard has. The first, pressed during the Windows key, keeps Windows' own Start closed; the second tells the app to open its own.</summary>
     const byte Mask = 0xE8; public const byte Signal = 0x9F;
-    static Thread? _thread; static uint _id; static Hook? _hook; static bool _down, _alone;
+    static Thread? _thread; static uint _id; static Hook? _hook; static bool _down, _alone; static uint _last;
 
     public static bool On
     {
@@ -53,9 +53,14 @@ static class WinKey
         if (code == 0 && (k.Flags & 0x10) == 0)   // keys sent by programs don't count
         {
             bool up = msg is 0x101 or 0x105;
-            if (k.Code is not (0x5B or 0x5C)) _alone = false;
-            else if (!up && !_down) { _down = _alone = true; Send(Mask); }
-            else if (up) { _down = false; if (_alone) Send(Signal); _alone = false; }
+            if (k.Code is not (0x5B or 0x5C)) { if (!up) _alone = false; }
+            else if (!up)
+            {
+                // locking the PC hides the release from us: after a while without repeats it is a new press
+                if (!_down || k.Time - _last > 1500) { _down = _alone = true; Send(Mask); }
+                _last = k.Time;
+            }
+            else { _down = false; if (_alone) Send(Signal); _alone = false; }
         }
         return CallNextHookEx(0, code, msg, ref k);
     }
