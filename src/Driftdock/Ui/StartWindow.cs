@@ -16,7 +16,7 @@ sealed class StartWindow : GlassWindow
     /// <summary>Pinned at first, when they are there. Yours take their place as soon as you change anything.</summary>
     static readonly string[] First = ["Settings", "Microsoft Edge", "Microsoft Store", "Xbox", "Calculator", "Notepad", "Paint", "Photos", "Snipping Tool", "Clock", "Camera", "Terminal"];
     readonly App _app; readonly TextBox _box = new() { Tag = "Search apps and files", Padding = new(40, 11, 12, 11), FontSize = 14.5 };
-    readonly StackPanel _body = new(), _home = new(), _recent = new(); string _homeIs = "", _recentIs = "-"; readonly TranslateTransform _rise = new(); readonly ScrollViewer _scroll; readonly Grid _all; readonly TextBlock _who = Make.Text("", 13);
+    readonly StackPanel _body = new(), _home = new(), _recent = new(); string _homeIs = "-", _recentIs = "-"; readonly TranslateTransform _rise = new(); readonly ScrollViewer _scroll; readonly Grid _all; readonly TextBlock _who = Make.Text("", 13);
     readonly DispatcherTimer _wait = new() { Interval = TimeSpan.FromMilliseconds(150) }, _hide = new() { Interval = TimeSpan.FromMilliseconds(130) };
     List<Found> _found = []; readonly List<Button> _lines = []; int _at, _turn; bool _apps; nint _before; DateTime _closed; double _inset;
 
@@ -52,11 +52,11 @@ sealed class StartWindow : GlassWindow
     {
         IsOpen = true; _hide.Stop(); _before = Native.GetForegroundWindow(); Native.GetWindowThreadProcessId(_before, out var pid); if (pid == Environment.ProcessId) _before = _app.LastFront; _apps = false; _who.Text = _app.Store.Now.VideoMode || App.Test ? "You" : Native.Who();
         if (_app.Store.Now.VideoMode) { _recent.Children.Clear(); _recentIs = "-"; }   // not even for a moment
-        if (_box.Text.Length > 0) _box.Clear(); Type(); _scroll.ScrollToTop(); Shown = true; OnTop(); _all.UpdateLayout();
+        var had = Search.All; if (_box.Text.Length > 0) _box.Clear(); Type(); _scroll.ScrollToTop(); Shown = true; OnTop(); _all.UpdateLayout();
         // first everything is in place, then it moves: work during the movement is what makes it stutter
         _all.CacheMode = new BitmapCache(Scale) { SnapsToDevicePixels = true };
         Dispatcher.BeginInvoke(() => { if (!IsOpen) return; Appear(true, Way, 190); Make.Fade(_all, 1, 150); Rise(0, 190); }, DispatcherPriority.Loaded);
-        _ = Fresh();
+        _ = Fresh(had);
         if (App.Quiet) return; Keyboard(true); Activate(); Native.SetForegroundWindow(Handle); _box.Focus();
     }
     void Rise(double to, int ms)
@@ -67,10 +67,10 @@ sealed class StartWindow : GlassWindow
     /// <summary>Gets the first page ready while nobody is waiting, so the menu only has to appear.</summary>
     public void Warm() { if (!IsOpen) { Home(); _ = Recent(); } }
     /// <summary>After the menu has opened: newer files, and apps that were added since.</summary>
-    async Task Fresh()
+    async Task Fresh(List<Found> had)
     {
-        await Task.Delay(320); if (!IsOpen) return; await Recent(); var had = Search.All; await Search.LoadApps();
-        if (IsOpen && !ReferenceEquals(had, Search.All)) { _homeIs = ""; if (_box.Text.Trim().Length == 0) Type(); }
+        await Task.Delay(320); if (!IsOpen) return; await Recent(); await Search.LoadApps();
+        if (IsOpen && !had.SequenceEqual(Search.All) && _box.Text.Trim().Length == 0) Type();
     }
     /// <param name="back">Give the keyboard back to the window that had it before</param>
     public void Close(bool back)
@@ -128,6 +128,7 @@ sealed class StartWindow : GlassWindow
     async Task Recent()
     {
         bool hide = _app.Store.Now.VideoMode || App.Quiet && App.Test; var recent = hide ? [] : await Search.Recent(6);
+        if (!hide && _app.Store.Now.VideoMode) return;   // switched on while the disk was busy
         var now = hide + string.Join("|", recent.Select(f => f.Target)); if (now == _recentIs) return; _recentIs = now; _recent.Children.Clear();
         Head(hide ? "Recent files are hidden" : recent.Count == 0 ? "No recent files" : "Recent files", null, null, _recent);
         var two = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 }; foreach (var f in recent) two.Children.Add(SearchTab.Line(f, () => Go(f), 170)); _recent.Children.Add(two);

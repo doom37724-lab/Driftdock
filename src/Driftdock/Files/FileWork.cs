@@ -59,6 +59,7 @@ public static class FileWork
     sealed class Notes : ISink
     {
         readonly List<Step> _steps = []; public readonly List<string> Made = []; readonly Stack<(string from, string? there)> _now = new();
+        const int PutTogether = 0x270006;   // what Windows answers when a rename joined two folders, also for the folders inside them
         static string Path(IShellItem i) { if (i.GetDisplayName(0x80058000, out var p) != 0) return ""; try { return Marshal.PtrToStringUni(p) ?? ""; } finally { Marshal.FreeCoTaskMem(p); } }
 
         int Before(IShellItem i, string? there = null) { _now.Push((Path(i), there)); return 0; }
@@ -68,11 +69,12 @@ public static class FileWork
             var to = Path(made); if (to == "" || was.from == "" || to == was.from) return 0;
             if (d != Did.Deleted && _now.Count == 0) Made.Add(to);
             // put together with a folder that was already there: that folder didn't move, only the things in it did
-            if (was.there is not null && Same(was.there, to)) return 0;
+            if (was.there is not null && (Same(was.there, to) || hr == PutTogether)) return 0;
             _steps.Add(new(d, was.from, to)); return 0;
         }
         public int PreRenameItem(uint f, IShellItem i, nint n)
         {
+            // inside two folders being joined Windows gives no new name; "there" is then only a sign that this is a folder
             var from = Path(i); var target = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(from) ?? "", Marshal.PtrToStringUni(n) ?? "");
             return Before(i, Directory.Exists(from) && Directory.Exists(target) && !Same(from, target) ? target : null);
         }

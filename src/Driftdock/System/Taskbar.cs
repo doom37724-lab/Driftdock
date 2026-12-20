@@ -16,20 +16,26 @@ static class Taskbar
     [DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfoW(uint what, uint n, ref Native.RECT r, uint how);
     /// <summary>The part of the main screen that maximized windows fill. Nothing is saved, and nobody is told: when told, Windows puts its own back at once.</summary>
     static Native.RECT Room { get { var r = new Native.RECT(); SystemParametersInfoW(0x30, 0, ref r, 0); return r; } set => SystemParametersInfoW(0x2F, 0, ref value, 0); }
-    const string RoomMark = "Driftdock.Room"; static int _tries; static long _since;
+    const string RoomMark = "Driftdock.Room"; static int _left = Most; static long _filled; const int Most = 6;
+    /// <summary>Forget earlier trouble: the user switched the setting.</summary>
+    public static void Afresh() => _left = Most;
 
     /// <summary>While the taskbar is hidden, maximized windows may use its strip too. How tall it was is kept on the taskbar itself, for the guard.</summary>
     static void WholeScreen(nint m)
     {
         var r = Room; int h = Native.GetSystemMetrics(1); if (r.Bottom >= h || r.Bottom < h / 2) return;
         // Windows takes the strip back now and then. If it keeps doing that, it wins: windows must never jump up and down.
-        if (Environment.TickCount64 - _since > 60_000) { _since = Environment.TickCount64; _tries = 0; }
-        if (++_tries > 6 || !Native.SetPropW(m, RoomMark, h - r.Bottom)) return;
+        // Six times in a row is fine (a game that changes the screen does that), after that once in ten minutes.
+        long now = Environment.TickCount64, ten = (now - _filled) / 600_000; if (ten > 0) { _left = (int)Math.Min(Most, _left + ten); _filled = now; }
+        if (_left <= 0 || !Native.SetPropW(m, RoomMark, h - r.Bottom)) return; _left--;
         var old = r; r.Bottom = h; Room = r; Stretch(old, h);
     }
+    [StructLayout(LayoutKind.Sequential)] struct DATA { public int Size; public nint Window; public uint Message, Edge; public Native.RECT R; public nint L; }
+    [DllImport("shell32.dll")] static extern nint SHAppBarMessage(uint m, ref DATA d);
+    static bool HidesItself { get { var d = new DATA { Size = Marshal.SizeOf<DATA>() }; return (SHAppBarMessage(4, ref d) & 1) != 0; } }
     static void RoomForTaskbar(nint m)
     {
-        var tall = Native.GetPropW(m, RoomMark); if (tall == 0) return; Native.RemovePropW(m, RoomMark);
+        var tall = Native.GetPropW(m, RoomMark); if (tall == 0) return; Native.RemovePropW(m, RoomMark); if (HidesItself) return;   // then the whole screen is free anyway
         var r = Room; int h = Native.GetSystemMetrics(1); if (r.Bottom != h) { r.Bottom = h; Stretch(r, h - (int)tall); return; }
         var old = r; r.Bottom = h - (int)tall; Room = r; Stretch(old, r.Bottom);
     }

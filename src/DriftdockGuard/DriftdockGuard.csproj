@@ -3,6 +3,7 @@
     <OutputType>WinExe</OutputType>
     <SelfContained>false</SelfContained>
     <ApplicationIcon>..\Driftdock\driftdock.ico</ApplicationIcon>
+    <ApplicationManifest>..\Driftdock\app.manifest</ApplicationManifest>
     <Description>Driftdock taskbar guard</Description>
     <RootNamespace>Driftdock.Guard</RootNamespace>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>

@@ -23,7 +23,7 @@ sealed class App : Application
 
     public Store Store { get; } = new(); public Clips Clips { get; } = new(); public Media Media { get; } public Updates Updates { get; } = new(); public Links Links { get; } = new();
     public PillWindow Pill { get; private set; } = null!; public Release? NewVersion { get; private set; }
-    DockWindow? _dock; nint _dockH; SettingsWindow? _settings; readonly Files.Keeper _keeper = new(); Front _front; int _seconds; Process? _guard; DateTime _guardTried;
+    DockWindow? _dock; nint _dockH; SettingsWindow? _settings; readonly Files.Keeper _keeper = new(); Front _front; int _seconds; Process? _guard; DateTime _guardTried; int _guardFails;
     readonly DispatcherTimer _tick = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) }, _soon = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(120) };
     Native.WinEventProc? _onEvent; readonly List<nint> _hooks = []; nint _hwnd; uint _taskbarMade; int _minute = -1; DateTime _coloursAt, _peekUntil; bool _peek, _reading; Scheme _scheme = Scheme.Neutral;
 
@@ -175,6 +175,7 @@ sealed class App : Application
         Pill.Shown = show; Pill.Tuck(f == Front.Maximized && Store.Now.TuckOverMaximized);
         if (_dock is not null) { _dock.Shown = show && !_peek; _dock.Tuck(f == Front.Maximized && Store.Now.DockTuck); }
         if (back) Soon();
+        if (!HideBar) { _guardFails = 0; Taskbar.Afresh(); }
         if (_peek || !HideBar) { if (!Quiet) Taskbar.Show(_peek && HideBar); }
         else if (Guarded()) Taskbar.Hide();
         else Taskbar.Show();
@@ -184,7 +185,13 @@ sealed class App : Application
     bool Guarded()
     {
         try { if (_guard is { HasExited: false }) return true; } catch (InvalidOperationException) { }
-        if (DateTime.UtcNow - _guardTried < TimeSpan.FromSeconds(5)) return false;
+        if (_guardFails >= 3 || DateTime.UtcNow - _guardTried < TimeSpan.FromSeconds(5)) return false;
+        if (_guard is not null)
+        {
+            // something ends it every time: then the taskbar stays, instead of coming and going all day
+            _guardFails = _guard.ExitTime.ToUniversalTime() - _guardTried < TimeSpan.FromSeconds(10) ? _guardFails + 1 : 0;
+            if (_guardFails >= 3) { Log.Write("The taskbar guard keeps ending, so the taskbar stays", null); return false; }
+        }
         _guardTried = DateTime.UtcNow; _guard?.Dispose(); _guard = null;
         try { _guard = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "DriftdockGuard.exe"), Environment.ProcessId.ToString()) { UseShellExecute = false }); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or FileNotFoundException) { Log.Write("The taskbar guard did not start, so the taskbar stays", ex); }

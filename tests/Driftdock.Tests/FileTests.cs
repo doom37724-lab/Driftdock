@@ -1,6 +1,7 @@
 using System.IO;
 using Driftdock.Files;
 
+[Collection("files")]
 /// <summary>Only ever touches a made-up folder in Temp. Deleted test files are restored from the Recycle Bin again by the undo under test.</summary>
 public class FileWorkTests : IDisposable
 {
@@ -31,6 +32,13 @@ public class FileWorkTests : IDisposable
         try { r = await FileWork.Rename(A + "\\sub", "kept", 0); } finally { FileWork.SayYes = false; }
         await FileWork.Undo(r.Steps, 0); Assert.Equal("was here before", File.ReadAllText(A + "\\kept\\mine.txt"));
         Assert.True(File.Exists(A + "\\sub\\deep.txt") || File.Exists(A + "\\kept\\deep.txt") || Directory.GetFiles(A, "deep.txt", SearchOption.AllDirectories).Length == 1);
+    }
+    [Fact] public async Task UndoOfARenameThatJoinsFoldersInsideFolders()
+    {
+        foreach (var f in new[] { "one", "two" }) { Directory.CreateDirectory($"{A}\\{f}\\in"); File.WriteAllText($"{A}\\{f}\\in\\{f}.txt", f); }
+        FileWork.SayYes = true; Outcome r; try { r = await FileWork.Rename(A + "\\one", "two", 0); } finally { FileWork.SayYes = false; }
+        Assert.Equal(2, Directory.GetFiles(A + "\\two\\in").Length); Assert.True(await FileWork.Undo(r.Steps, 0));
+        Assert.Equal([A + "\\one\\in\\one.txt"], Directory.GetFiles(A + "\\one", "*", SearchOption.AllDirectories)); Assert.Equal([A + "\\two\\in\\two.txt"], Directory.GetFiles(A + "\\two", "*", SearchOption.AllDirectories));
     }
     [Fact] public async Task AFileAndItsFolderDeletedTogetherBothComeBack()
     {
