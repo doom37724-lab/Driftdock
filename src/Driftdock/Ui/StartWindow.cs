@@ -98,7 +98,7 @@ sealed class StartWindow : GlassWindow
         _body.Children.Add(g);
     }
 
-    List<Pin> Pins => _app.Store.Now.StartPins ?? First.Select(n => Search.All.Find(a => a.Name == n)).OfType<Found>().Select(a => new Pin(a.Name, a.Target)).ToList();
+    List<Pin> Pins => _app.Store.Now.StartPins ?? First.Select(n => Search.All.Find(a => a.Name.Equals(n, StringComparison.OrdinalIgnoreCase))).OfType<Found>().Select(a => new Pin(a.Name, a.Target)).ToList();
     async void Home()
     {
         int turn = _turn; _body.Children.Clear(); _lines.Clear(); Head("Pinned", "All apps", () => { _apps = true; _scroll.ScrollToTop(); Type(); if (!App.Quiet) _box.Focus(); });

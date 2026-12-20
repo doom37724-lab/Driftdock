@@ -22,6 +22,7 @@ $data = Join-Path ([IO.Path]::GetTempPath()) ("driftdock-look-" + [guid]::NewGui
 if ($Left) { [IO.File]::WriteAllText("$data\settings.json", (@{ Colours = "Own"; ColourLeft = $Left; ColourRight = $Right } | ConvertTo-Json)) }
 $env:DRIFTDOCK_DATA = $data; $env:DRIFTDOCK_QUIET = "1"; $back = @()
 if ($Demo) {
+  python "$PSScriptRoot\demo-files.py" "$data\home" | Out-Null; $env:DRIFTDOCK_HOME = "$data\home"   # no real file names in the pictures
   $env:DRIFTDOCK_DEMO = "1"; $sys = "$env:WINDIR\System32"; $t = (Get-Date)
   $pins = @("$env:WINDIR\explorer.exe", "$sys\notepad.exe", "$sys\mspaint.exe", "$sys\charmap.exe", "$sys\taskmgr.exe", "$sys\SnippingTool.exe") | Where-Object { Test-Path $_ } | ForEach-Object { @{ Name = "App"; Target = $_ } }
   [IO.File]::WriteAllText("$data\settings.json", (@{ Colours = $(if ($Left) { "Own" } else { "Wallpaper" }); ColourLeft = $(if ($Left) { $Left } else { "#1C96AC" }); ColourRight = $(if ($Right) { $Right } else { "#5B3FA8" }); Pins = @($pins); Reminders = @(@{ Id = [guid]::NewGuid(); Text = "Pizza"; Due = $t.AddMinutes(12).ToString("s") }, @{ Id = [guid]::NewGuid(); Text = "Call mum"; Due = $t.Date.AddDays(1).AddHours(18).ToString("s") }) } | ConvertTo-Json -Depth 5))
