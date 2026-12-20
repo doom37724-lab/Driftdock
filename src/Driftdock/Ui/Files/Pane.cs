@@ -8,13 +8,17 @@ using Driftdock.Files;
 
 namespace Driftdock.Ui;
 
+/// <summary>A list that can choose many lines in one go; one by one takes minutes with thousands of files.</summary>
+sealed class FileList : ListBox { public void Choose(IEnumerable<Row> rows) => SetSelectedItems(rows); }
+
 /// <summary>One folder: the path on top, the list below, and everything the mouse can do with it.</summary>
 sealed class Pane : Border
 {
     readonly FilesWindow _w; readonly StackPanel _crumbs = new() { Orientation = Orientation.Horizontal }; readonly TextBox _path = new() { Padding = new(8, 5, 8, 5), Visibility = Visibility.Collapsed, FontSize = 13 };
-    readonly ListBox _list = new(); readonly TextBlock _empty = Make.Text("", 13, "Soft"); readonly List<(SortBy by, Button b, TextBlock t, string name)> _heads = [];
+    readonly FileList _list = new(); readonly TextBlock _empty = Make.Text("", 13, "Soft"); readonly List<(SortBy by, Button b, TextBlock t, string name)> _heads = [];
     readonly DispatcherTimer _soon = new() { Interval = TimeSpan.FromMilliseconds(250) };
-    readonly List<string> _before = [], _after = []; List<Row> _rows = []; CancellationTokenSource _stop = new(); FileSystemWatcher? _eye; Point? _down; Row? _downOn, _dropOn; bool _keepOthers;
+    readonly List<string> _before = [], _after = []; List<Row> _rows = []; CancellationTokenSource _stop = new(); FileSystemWatcher? _eye; Point? _down; Row? _downOn, _dropOn; bool _keepOthers, _toggle;
+    bool _loading, _dirty, _counting, _countAgain; string? _want; CancellationTokenSource _count = new();
 
     public string Folder { get; private set; } = ""; public bool Results { get; private set; }
     public SortBy Sort { get; private set; } public bool Down { get; private set; }
@@ -48,7 +52,7 @@ sealed class Pane : Border
         _list.PreviewMouseRightButtonDown += (_, e) => { var r = Under(e.OriginalSource); if (r is null) _list.UnselectAll(); else if (!_list.SelectedItems.Contains(r)) Pick([r]); _list.Focus(); e.Handled = true; };
         _list.MouseRightButtonUp += (_, e) => { e.Handled = true; _w.Menu(this); };
         DragOver += Over; DragLeave += (_, _) => Mark(null, false); Drop += Dropped;
-        _soon.Tick += (_, _) => { _soon.Stop(); if (!Results) Load(true); };
+        _soon.Tick += (_, _) => { _soon.Stop(); if (Results) return; if (_loading) _dirty = true; else Load(true); };   // a busy folder must not keep interrupting its own list
     }
 
     // ---- going places
@@ -61,16 +65,29 @@ sealed class Pane : Border
     public void Forward() => Step(_after, _before);
     void Step(List<string> from, List<string> to) { if (from.Count == 0) return; var was = Folder; var f = from[^1]; from.RemoveAt(from.Count - 1); to.Add(was); Set(f, was); }
     public void Up() { if (Results) { _w.EndSearch(); return; } var p = Places.Parts(Folder); if (p.Count > 1) Go(p[^2].path, Folder); }
-    void Set(string folder, string? pick) { Folder = folder; Results = false; _rows = []; _list.ItemsSource = null; ShowPath(false, true); Watch(); Load(false, pick); _w.Moved(this); }
+    void Set(string folder, string? pick) { Folder = folder; Results = false; _want = null; _dirty = false; StopCounting(); _rows = []; _list.ItemsSource = null; ShowPath(false, true); Watch(); Load(false, pick); _w.Moved(this); }
     public void Refresh(string? pick = null) { if (!Results) Load(true, pick); }
-    public void Close() { _stop.Cancel(); _soon.Stop(); _eye?.Dispose(); _eye = null; }
+    void StopCounting() { _count.Cancel(); _count = new(); _counting = _countAgain = false; }
+    public void Close() { _stop.Cancel(); _count.Cancel(); _soon.Stop(); _eye?.Dispose(); _eye = null; }
+
+    /// <summary>Lets go of the folder while one it is in gets moved, renamed or deleted: Windows refuses that while it is being watched.</summary>
+    public bool Hold(IEnumerable<string> paths)
+    {
+        if (Folder.Length == 0 || !paths.Any(p => FileWork.Same(p, Folder) || Folder.StartsWith(p.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))) return false;
+        _eye?.Dispose(); _eye = null; _soon.Stop(); return true;
+    }
+    public void Resume()
+    {
+        if (Directory.Exists(Folder)) { Watch(); Refresh(); return; }
+        var up = Folder; while (!Directory.Exists(up) && Path.GetDirectoryName(up) is { } p) up = p;
+        if (!Results) Set(Directory.Exists(up) ? up : Places.Home, null); else Folder = up;
+    }
 
     void Watch()
     {
-        _eye?.Dispose(); _eye = null;
+        _eye?.Dispose(); _eye = null; if (!Places.CanWatch(Folder)) return;
         try
         {
-            if (Folder.StartsWith(@"\\") || new DriveInfo(Path.GetPathRoot(Folder)!).DriveType != DriveType.Fixed) return;   // holding on to a USB stick would stop it from being ejected
             _eye = new(Folder) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size | NotifyFilters.LastWrite };
             void Ring() => Dispatcher.BeginInvoke(() => { if (!_soon.IsEnabled) _soon.Start(); });
             _eye.Created += (_, _) => Ring(); _eye.Deleted += (_, _) => Ring(); _eye.Renamed += (_, _) => Ring(); _eye.Changed += (_, _) => Ring(); _eye.Error += (_, _) => Ring(); _eye.EnableRaisingEvents = true;
@@ -80,11 +97,10 @@ sealed class Pane : Border
 
     async void Load(bool again, string? pick = null)
     {
-        _stop.Cancel(); var stop = (_stop = new()).Token; var folder = Folder; if (!again) _empty.Text = "";
-        List<Row> rows; string? wrong = null;
+        if (pick is not null) _want = pick; _stop.Cancel(); var stop = (_stop = new()).Token; var folder = Folder; if (!again) _empty.Text = "";
+        List<Row> rows; string? wrong = null; var (by, down) = (Sort, Down); _loading = true;
         try
         {
-            var (by, down) = (Sort, Down);
             rows = await Task.Run(() =>
             {
                 var all = Listing.Read(folder, stop); var size = all.Where(e => e.IsFolder && !e.Link).ToDictionary(e => e.Path, e => Sizes.Known(e.Path) ?? -1);
@@ -95,8 +111,10 @@ sealed class Pane : Border
         catch (UnauthorizedAccessException) { rows = []; wrong = "Windows doesn't let you look in this folder."; }
         catch (DirectoryNotFoundException) { rows = []; wrong = "This folder isn't here any more."; }
         catch (IOException) { rows = []; wrong = "This place can't be read right now."; }
-        if (stop.IsCancellationRequested) return;
-        Show(rows, wrong ?? "Nothing in here", again, pick); if (wrong is null) Recount(rows, stop);
+        if (stop.IsCancellationRequested) return;   // a newer look is on its way
+        _loading = false; pick = _want; _want = null; if ((by, down) != (Sort, Down)) rows = Order(rows);
+        Show(rows, wrong ?? "Nothing in here", again, pick); if (wrong is null) Recount();
+        if (_dirty) { _dirty = false; _soon.Start(); }
     }
 
     void Show(List<Row> rows, string empty, bool again, string? pick)
@@ -107,36 +125,40 @@ sealed class Pane : Border
         _rows = rows; Bars(); _list.ItemsSource = rows; _empty.Text = rows.Count == 0 ? empty : "";
         var found = rows.Where(r => chosen.Contains(r.E.Path)).ToList(); if (found.Count > 0) { Pick(found); if (pick is not null) _list.ScrollIntoView(found[0]); }
         if (again && pick is null) Scroller?.ScrollToVerticalOffset(at);
-        if (focus || pick is not null && _w.Active == this) FocusList();
-        Heads(); _w.Picked(this);
+        if (focus || pick is not null && _w.Active == this && Keyboard.FocusedElement is not TextBox { IsReadOnly: false }) FocusList();
+        Light(); Heads(); _w.Picked(this);
     }
     ScrollViewer? Scroller => VisualTreeHelper.GetChildrenCount(_list) > 0 ? (_list.Template.FindName("scroll", _list) as ScrollViewer) : null;
     void Bars() { long most = _rows.Count > 0 ? _rows.Max(r => r.Size) : 0; foreach (var r in _rows) r.Part = most > 0 && r.Size > 0 ? Math.Round((double)r.Size / most, 3) : 0; }
 
     /// <summary>The list shows remembered sizes at once; this counts the folders again, one by one, and gives up on huge ones.</summary>
-    async void Recount(List<Row> rows, CancellationToken stop)
+    async void Recount()
     {
-        var until = DateTime.UtcNow.AddSeconds(15); bool changed = false;
-        foreach (var r in rows.Where(r => r.IsFolder && !r.E.Link))
+        if (_counting) { _countAgain = true; return; }
+        _counting = true; var stop = _count.Token; var until = DateTime.UtcNow.AddSeconds(15); bool changed = false;
+        do
         {
-            if (DateTime.UtcNow > until) break;
-            var n = await Task.Run(() => Sizes.Worth(r.E.Path) ? Sizes.Count(r.E.Path, TimeSpan.FromSeconds(4), stop) : null);
-            if (stop.IsCancellationRequested) return;
-            if (n is { } s && s != r.Size) { r.Size = s; changed = true; }
-        }
-        if (!changed) return; Bars();
-        if (Sort == SortBy.Size) { var sorted = Order(rows); if (!sorted.SequenceEqual(rows)) Show(sorted, "", true, null); } else _w.Picked(this);
+            _countAgain = false;
+            foreach (var path in _rows.Where(r => r.IsFolder && !r.E.Link).Select(r => r.E.Path).ToList())
+            {
+                if (DateTime.UtcNow > until) break;
+                var n = await Task.Run(() => Sizes.Worth(path) ? Sizes.Count(path, TimeSpan.FromSeconds(4), stop) : null); if (stop.IsCancellationRequested) return;
+                if (n is { } s && _rows.Find(r => r.E.Path == path) is { } row && row.Size != s) { row.Size = s; changed = true; }   // the list may have been read again meanwhile
+            }
+        } while (_countAgain && DateTime.UtcNow < until);
+        _counting = false; if (!changed) return; Bars();
+        if (Sort == SortBy.Size && Order(_rows) is var sorted && !sorted.SequenceEqual(_rows)) Show(sorted, "", true, null); else _w.Picked(this);
     }
     List<Row> Order(List<Row> rows) { var by = rows.ToDictionary(r => r.E.Path); return Listing.Sort(rows.Select(r => r.E), Sort, Down, e => by[e.Path].Size).Select(e => by[e.Path]).ToList(); }
     public void SortOn(SortBy by, bool down) { Sort = by; Down = down; if (!Results) Show(Order(_rows), _empty.Text, true, null); Heads(); _w.Sorted(this); }
     void Heads() { foreach (var (by, b, t, name) in _heads) { bool on = by == Sort && !Results; t.Text = on ? name + (Down ? " ↓" : " ↑") : name; t.SetResourceReference(TextBlock.ForegroundProperty, on ? "Ink" : "Faint"); b.IsEnabled = !Results; } }
 
     /// <summary>Search results take the place of the folder until the search is cleared.</summary>
-    public void ShowResults(List<Entry> found, string empty)
+    public void ShowResults(List<Entry> found, string empty, bool again)
     {
-        _stop.Cancel(); _soon.Stop(); bool first = !Results; Results = true; if (first) ShowPath(false, true);
-        Show(found.Select(e => new Row(e) { Size = e.IsFolder && !e.Link ? Sizes.Known(e.Path) ?? -1 : e.Size, Where = Places.Short(Path.GetDirectoryName(e.Path) ?? "") }).ToList(), empty, false, null);
-        if (_rows.Count > 0) Pick([_rows[0]]);
+        _stop.Cancel(); _loading = false; StopCounting(); _soon.Stop(); bool first = !Results; Results = true; if (first) ShowPath(false, true);
+        Show(found.Select(e => new Row(e) { Size = e.IsFolder && !e.Link ? Sizes.Known(e.Path) ?? -1 : e.Size, Where = Places.Short(Path.GetDirectoryName(e.Path) ?? "") }).ToList(), empty, again, null);
+        if (!again && _rows.Count > 0) Pick([_rows[0]]);   // after a file job nothing new gets chosen: the next key press could hit the wrong file
     }
     public void EndResults() { if (!Results) return; Results = false; _rows = []; _list.ItemsSource = null; ShowPath(false, true); Load(false); }
 
@@ -167,7 +189,7 @@ sealed class Pane : Border
 
     // ---- choosing and dragging
     public void FocusList() { if (App.Quiet) return; if (_list.SelectedItem is { } s) { _list.UpdateLayout(); if (_list.ItemContainerGenerator.ContainerFromItem(s) is ListBoxItem i) { i.Focus(); return; } } _list.Focus(); }
-    public void Pick(IEnumerable<Row> rows) { _list.SelectedItems.Clear(); foreach (var r in rows) _list.SelectedItems.Add(r); }
+    public void Pick(IEnumerable<Row> rows) => _list.Choose(rows);
     public void PickAll() => _list.SelectAll();
     public void Light() { var cut = _w.CutNow; foreach (var r in _rows) r.Seen = cut.Contains(r.E.Path) ? .45 : 1; }
     public bool Lit { set { if (value) SetResourceReference(BorderBrushProperty, "Hover"); else BorderBrush = Brushes.Transparent; } }
@@ -181,18 +203,21 @@ sealed class Pane : Border
         if (e.ClickCount == 2) { e.Handled = true; _w.Open(this, r.E); return; }
         _down = e.GetPosition(this);
         // pressing on one of several chosen files must not drop the others: it may be the start of a drag
-        if (Keyboard.Modifiers == ModifierKeys.None && _list.SelectedItems.Count > 1 && _list.SelectedItems.Contains(r)) { _keepOthers = true; e.Handled = true; _list.Focus(); }
+        _toggle = Keyboard.Modifiers == ModifierKeys.Control; if ((Keyboard.Modifiers == ModifierKeys.None && _list.SelectedItems.Count > 1 || _toggle) && _list.SelectedItems.Contains(r)) { _keepOthers = true; e.Handled = true; _list.Focus(); }
     }
-    void Release(object s, MouseButtonEventArgs e) { if (_keepOthers && _downOn is { } r) Pick([r]); _down = null; _keepOthers = false; }
+    void Release(object s, MouseButtonEventArgs e) { if (_keepOthers && _downOn is { } r) { if (_toggle) _list.SelectedItems.Remove(r); else Pick([r]); } _down = null; _keepOthers = false; }
     void Drag(object s, MouseEventArgs e)
     {
         if (_down is not { } p || e.LeftButton != MouseButtonState.Pressed || _downOn is not { } r) return;
         var d = e.GetPosition(this) - p; if (Math.Abs(d.X) < 6 && Math.Abs(d.Y) < 6) return;
         _down = null; _keepOthers = false; if (!_list.SelectedItems.Contains(r)) Pick([r]);
         // what the other side says it did is not acted on: Driftdock never deletes because of a drag
-        try { DragDrop.DoDragDrop(_list, FileClip.Data(Selected.Select(x => x.Path).ToList(), false), DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link); } catch (System.Runtime.InteropServices.COMException) { }
+        Own = true; try { DragDrop.DoDragDrop(_list, FileClip.Data(Selected.Select(x => x.Path).ToList(), false), DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link); } catch (System.Runtime.InteropServices.COMException) { } finally { Own = false; }
         _w.Say("");
     }
+
+    /// <summary>True while files are being dragged out of this window.</summary>
+    public static bool Own { get; private set; }
 
     /// <summary>What a drop here would do, as Windows does it: the same drive moves, another drive copies; Ctrl copies, Shift moves.</summary>
     /// <returns>No files when nothing can be dropped here</returns>
@@ -205,7 +230,7 @@ sealed class Pane : Border
     }
     (string[]? files, bool move, string? to, Row? row) Aim(DragEventArgs e)
     {
-        if (Under(e.OriginalSource) is { IsFolder: true } row && Plan(e, row.E.Path) is ({ } f, var m)) return (f, m, row.E.Path, row);
+        if (Under(e.OriginalSource) is { IsFolder: true } row) { var (f, m) = Plan(e, row.E.Path); return (f, m, row.E.Path, f is null ? null : row); }   // never quietly somewhere else than where the mouse is
         var to = Results ? null : Folder; var (files, move) = Plan(e, to); return (files, move, to, null);
     }
     void Over(object s, DragEventArgs e)
@@ -217,7 +242,6 @@ sealed class Pane : Border
     void Dropped(object s, DragEventArgs e)
     {
         var (files, move, to, _) = Aim(e); e.Handled = true; Mark(null, false); _w.Say("");
-        e.Effects = move || files is null ? DragDropEffects.None : DragDropEffects.Copy;   // "none" after a move: Windows has done it, the other side must not delete anything
-        if (files is not null) Dispatcher.BeginInvoke(() => _w.Bring(files, to!, move));
+        e.Effects = files is null ? DragDropEffects.None : _w.Take(files, to!, move);
     }
 }

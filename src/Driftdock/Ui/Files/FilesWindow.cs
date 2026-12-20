@@ -32,7 +32,7 @@ sealed partial class FilesWindow : Window
         Title = "Driftdock Files"; Background = Brushes.Transparent; MinWidth = 620; MinHeight = 380; UseLayoutRounding = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal); TextOptions.SetTextRenderingMode(this, TextRenderingMode.Grayscale);
         WindowChrome.SetWindowChrome(this, new WindowChrome { CaptionHeight = 46, GlassFrameThickness = new(-1), ResizeBorderThickness = new(6), UseAeroCaptionButtons = false, CornerRadius = new(0) });
-        Place(); _tint.Background = new SolidColorBrush(Color.FromArgb(178, 15, 17, 22)); _glance = new(this);
+        Place(); Colours(Scheme.Neutral); KeyboardNavigation.SetTabNavigation(_over, KeyboardNavigationMode.Cycle); _glance = new(this);
         foreach (var x in new[] { new GridLength(46), new GridLength(46), Make.Star(), new GridLength(34) }) _root.RowDefinitions.Add(new() { Height = x });
 
         // tabs and window buttons
@@ -68,12 +68,13 @@ sealed partial class FilesWindow : Window
         SourceInitialized += (_, _) =>
         {
             _h = new WindowInteropHelper(this).Handle; HwndSource.FromHwnd(_h).CompositionTarget.BackgroundColor = Colors.Transparent;
+            Native.SetWindowLongW(_h, Native.GWL_STYLE, Native.GetWindowLongW(_h, Native.GWL_STYLE) & ~0x80000);   // Windows would draw its own three buttons under ours
             int on = 1; Native.DwmSetWindowAttribute(_h, 20, ref on, 4);
             int acrylic = 3; Native.DwmSetWindowAttribute(_h, 38, ref acrylic, 4);   // Windows' own blurred glass, for a normal window
         };
         // a maximized window hangs a little over the edge of the screen
         StateChanged += (_, _) => { bool m = WindowState == WindowState.Maximized; _root.Margin = new(m ? 7 : 0); _max.Text = m ? "\uE923" : "\uE922"; };
-        SizeChanged += (_, _) => Fit(); PreviewKeyDown += Keys; Closing += (_, _) => Remember(); Activated += (_, _) => Side();
+        SizeChanged += (_, _) => Fit(); PreviewKeyDown += Keys; Closing += (_, e) => { Remember(); if (_jobs > 0) { e.Cancel = _closing = true; Hide(); } }; Activated += (_, _) => LookAround();   // a copy that is still going is finished first, out of sight
         Closed += (_, _) => { _find.Cancel(); foreach (var t in _tabs) { t.Left.Close(); t.Right.Close(); } _viewer?.Dispose(); Lists.Close(); };
         PreviewMouseDown += (_, e) =>
         {
@@ -81,15 +82,16 @@ sealed partial class FilesWindow : Window
             if (e.ChangedButton == MouseButton.XButton1) { Active.Back(); e.Handled = true; } else if (e.ChangedButton == MouseButton.XButton2) { Active.Forward(); e.Handled = true; }
         };
         _type.Tick += (_, _) => { _type.Stop(); Find(); }; _quiet.Tick += (_, _) => { _quiet.Stop(); Status(); };
-        _search.TextChanged += (_, _) => { _type.Stop(); if (_search.Text.Trim().Length == 0) EndSearch(); else _type.Start(); };
+        _search.TextChanged += (_, _) => { _type.Stop(); _enter = false; if (_search.Text.Trim().Length == 0) EndSearch(); else _type.Start(); };
         _search.PreviewKeyDown += (_, e) =>
         {
+            if (e.Key == Key.Enter && _search.Text.Trim().Length > 1 && _search.Text != _shown) { e.Handled = _enter = true; _type.Stop(); Find(); return; }   // typed faster than the search: wait for the right results
             if (e.Key is not (Key.Down or Key.Enter) || !Active.Results) return; e.Handled = true;
             if (e.Key == Key.Enter && Active.Selected is [var only]) Open(Active, only); else Active.FocusList();
         };
 
         static string Safe(string? f, string other) => f is not null && Directory.Exists(f) ? f : other;
-        NewTab(folder ?? Safe(_state.Left, Places.Home), Safe(_state.Right, Places.Downloads), _state.Two, pick); Side(); Fit();
+        NewTab(folder ?? Safe(_state.Left, Places.Home), Safe(_state.Right, Places.Downloads), _state.Two, pick); Fit(); LookAround();
     }
 
     static StackPanel With(string glyph, TextBlock text) { var r = new StackPanel { Orientation = Orientation.Horizontal }; var i = Make.Icon(glyph, 13, "Accent"); i.Margin = new(0, 0, 8, 0); r.Children.Add(i); r.Children.Add(text); return r; }
@@ -169,7 +171,7 @@ sealed partial class FilesWindow : Window
 
     // ---- what the panes tell
     public void Moved(Pane p) { if (p != _tab.Active) return; _back.IsEnabled = p.CanBack || p.Results; _forward.IsEnabled = p.CanForward && !p.Results; Heads(); Side(); }
-    public void Picked(Pane p) { p.Light(); if (p != _tab.Active) return; if (!_quiet.IsEnabled) Status(); if (_state.Preview) _glance.Show(p); }
+    public void Picked(Pane p) { if (p != _tab.Active) return; if (!_quiet.IsEnabled) Status(); if (_state.Preview) _glance.Show(p); }
     public void Sorted(Pane p) => _state = _state with { Sort = p.Sort, Down = p.Down };
     void Status()
     {
@@ -179,16 +181,23 @@ sealed partial class FilesWindow : Window
     /// <summary>A short message at the bottom; empty goes back to the normal line.</summary>
     public void Say(string t) { _quiet.Stop(); if (t.Length == 0) { Status(); return; } _status.Text = t; _quiet.Start(); }
 
+    List<Place> _places = []; List<Drive> _drives = []; bool _looking; DateTime _looked;
+    /// <summary>Asks for the folders and drives off to the side: a network drive that is away can take long to say so.</summary>
+    async void LookAround()
+    {
+        if (_looking || DateTime.UtcNow - _looked < TimeSpan.FromSeconds(3)) return; _looking = true;
+        try { (_places, _drives) = await Task.Run(() => (Places.All(), Places.Drives())); Side(); } finally { _looking = false; _looked = DateTime.UtcNow; }
+    }
     void Side()
     {
         if (_tab is null) return; _side.Children.Clear();
-        foreach (var p in Places.All())
+        foreach (var p in _places)
         {
             bool here = !Active.Results && FileWork.Same(Active.Folder, p.Path); var r = new StackPanel { Orientation = Orientation.Horizontal };
             var i = Make.Icon(p.Glyph, 14, here ? "Accent" : "Soft"); i.Width = 18; i.Margin = new(0, 0, 8, 0); r.Children.Add(i); r.Children.Add(Make.Text(p.Name, 13, here ? "Ink" : "Soft")); Put(r, p.Name, p.Path);
         }
         _side.Children.Add(new Border { Height = 1, Background = Make.Brush("Hover"), Margin = new(10, 8, 10, 8) });
-        foreach (var d in Places.Drives())
+        foreach (var d in _drives)
         {
             var s = new StackPanel(); var r = new StackPanel { Orientation = Orientation.Horizontal }; var i = Make.Icon("\uEDA2", 14, "Accent"); i.Width = 18; i.Margin = new(0, 0, 8, 0); r.Children.Add(i); var n = Make.Text(d.Name, 13); n.MaxWidth = 108; r.Children.Add(n); s.Children.Add(r);
             var track = new Grid { Height = 4, Margin = new(0, 6, 0, 4) }; track.Children.Add(new Border { CornerRadius = new(2), Background = Make.Brush("Hover") });
@@ -201,25 +210,28 @@ sealed partial class FilesWindow : Window
             b.MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Middle) AddTab(path); };
             b.DragOver += (_, e) => { var (files, move) = Pane.Plan(e, path); e.Handled = true; e.Effects = files is null ? DragDropEffects.None : move ? DragDropEffects.Move : DragDropEffects.Copy; Say(files is null ? "" : $"{(move ? "Move" : "Copy")} to {name}"); };
             b.DragLeave += (_, _) => Say("");
-            b.Drop += (_, e) => { var (files, move) = Pane.Plan(e, path); e.Handled = true; e.Effects = files is null || move ? DragDropEffects.None : DragDropEffects.Copy; if (files is not null) Dispatcher.BeginInvoke(() => Bring(files, path, move)); };
+            b.Drop += (_, e) => { var (files, move) = Pane.Plan(e, path); e.Handled = true; e.Effects = files is null ? DragDropEffects.None : Take(files, path, move); };
             _side.Children.Add(b);
         }
     }
 
     // ---- search
-    async void Find()
+    string _shown = ""; bool _enter;
+    /// <param name="again">True after a file job: what was chosen stays chosen, and nothing else gets chosen</param>
+    async void Find(bool again = false)
     {
         int turn = ++_turn; _find.Cancel(); var stop = (_find = new()).Token; var words = _search.Text; var pane = Active;
         bool ready = await Task.Run(() => Lists.Ready); List<Entry> found;
         if (ready) found = await Task.Run(() => Lists.Find(words, 100, stop));
         else { var w = await Search.Files(words); found = await Task.Run(() => w.Select(x => Lists.Look(x.Target)).OfType<Entry>().ToList()); }
         if (turn != _turn || stop.IsCancellationRequested || pane != Active) return;
-        pane.ShowResults(found, words.Trim().Length < 2 ? "Type one more letter" : "Nothing found"); Moved(pane);
+        pane.ShowResults(found, words.Trim().Length < 2 ? "Type one more letter" : "Nothing found", again); _shown = words; Moved(pane);
+        if (_enter) { _enter = false; if (pane.Selected is [var one]) Open(pane, one); }
         if (!ready) Say("The list for instant search isn't ready yet, so only Windows' own list was searched.");
     }
     public void EndSearch()
     {
-        _turn++; _type.Stop(); _find.Cancel(); if (_search.Text.Length > 0) { _search.Clear(); return; }   // clearing the box comes back here
+        _turn++; _type.Stop(); _find.Cancel(); _enter = false; _shown = ""; if (_search.Text.Length > 0) { _search.Clear(); return; }   // clearing the box comes back here
         if (Active.Results) { Active.EndResults(); Moved(Active); }
     }
 }
