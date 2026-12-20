@@ -12,7 +12,7 @@ sealed class PillWindow : GlassWindow
 {
     enum Look { Tucked, Small, Note, Open }
     /// <summary>Where the pages are, for buttons elsewhere that open one.</summary>
-    public const int QuickTab = 3;
+    public const int QuickTab = 4;
     const double W = 660, H = 460, PanelW = 600, Gap = 8;
     readonly App _app; readonly Tab[] _tabs; int _tab; Look _look = Look.Small; bool _tuck, _over; nint _before;
     readonly Grid _small = new() { Height = 34, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, Gap, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, Cursor = Cursors.Hand, Background = Brushes.Transparent };
@@ -28,7 +28,7 @@ sealed class PillWindow : GlassWindow
 
     public PillWindow(App app)
     {
-        _app = app; Title = "Driftdock"; _tabs = [new MusicTab(app), new SearchTab(app), new NotesTab(app), new ControlsTab(app)];
+        _app = app; Title = "Driftdock"; _tabs = [new MusicTab(app), new SearchTab(app), new FilesTab(app), new NotesTab(app), new ControlsTab(app)];
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(6, 0, 14, 0) };
         _video.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Accent"); _cover.Margin = new(0, 0, 9, 0); _title.MaxWidth = 250;
         row.Children.Add(_cover); row.Children.Add(_video); row.Children.Add(_title); _small.Children.Add(row);
@@ -132,7 +132,7 @@ sealed class PillWindow : GlassWindow
         bool ctrl = (System.Windows.Input.Keyboard.Modifiers & ModifierKeys.Control) != 0, shift = (System.Windows.Input.Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         if (e.Key == Key.Escape) { CloseUp(true); e.Handled = true; }
         else if (ctrl && e.Key == Key.Tab) { Go((_tab + (shift ? _tabs.Length - 1 : 1)) % _tabs.Length); e.Handled = true; }
-        else if (ctrl && e.Key is >= Key.D1 and <= Key.D4) { Go(e.Key - Key.D1); e.Handled = true; }
+        else if (ctrl && e.Key is >= Key.D1 and <= Key.D5) { Go(e.Key - Key.D1); e.Handled = true; }
     }
 
     /// <summary>A reminder is due. It shows itself without taking the keyboard, and stays until it's answered.</summary>

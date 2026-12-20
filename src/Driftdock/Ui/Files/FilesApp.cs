@@ -50,6 +50,8 @@ public sealed class FilesApp : Application
     /// <summary>Asks every open file window to close, for an update. A copy that is still going is finished first.</summary>
     public static bool CloseAll() { if (!EventWaitHandle.TryOpenExisting(Tag + ".Quit", out var q)) return false; q.Set(); q.Dispose(); return true; }
 
+    public static bool Running { get { if (!Mutex.TryOpenExisting(Tag, out var m)) return false; m.Dispose(); return true; } }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e); Resources = new ResourceDictionary { Source = new("pack://application:,,,/Driftdock;component/Ui/Styles.xaml") };

@@ -43,6 +43,7 @@ Source: "..\publish\Driftdock\*"; DestDir: "{app}"; Flags: ignoreversion recurse
 
 [Icons]
 Name: "{autoprograms}\Driftdock"; Filename: "{app}\Driftdock.exe"
+Name: "{autoprograms}\Driftdock Files"; Filename: "{app}\DriftdockFiles.exe"
 Name: "{autoprograms}\Bring back my taskbar"; Filename: "{app}\DriftdockGuard.exe"; Comment: "Shows the Windows taskbar again if it ever stays hidden"
 
 [Registry]
@@ -57,6 +58,8 @@ Filename: "{app}\Driftdock.exe"; Flags: nowait; Check: IsUpdate
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{localappdata}\Driftdock\update"
+; the list of file names for instant search never stays behind
+Type: filesandordirs; Name: "{localappdata}\Driftdock\search"
 
 [Code]
 function IsUpdate(): Boolean;
@@ -70,10 +73,10 @@ end;
 function CloseRunning(): Boolean;
 var code, i: Integer;
 begin
-  if FileExists(ExpandConstant('{app}\Driftdock.exe')) and CheckForMutexes('Local\Driftdock.SingleInstance') then
+  if FileExists(ExpandConstant('{app}\Driftdock.exe')) and CheckForMutexes('Local\Driftdock.SingleInstance,Local\Driftdock.Files') then
     Exec(ExpandConstant('{app}\Driftdock.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, code);
   for i := 1 to 75 do begin
-    Result := not CheckForMutexes('Local\Driftdock.SingleInstance,Local\Driftdock.Guard');
+    Result := not CheckForMutexes('Local\Driftdock.SingleInstance,Local\Driftdock.Guard,Local\Driftdock.Files');
     if Result then exit;
     Sleep(200);
   end;
@@ -81,13 +84,13 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  if CloseRunning() then Result := '' else Result := 'Driftdock is still open. Open it, choose Settings, then Quit Driftdock, and try again.';
+  if CloseRunning() then Result := '' else Result := 'Driftdock or its file window is still open. Wait until file copies are done, close the file window, choose Quit Driftdock in Settings, and try again.';
 end;
 
 function InitializeUninstall(): Boolean;
 begin
   Result := CloseRunning();
-  if not Result then SuppressibleMsgBox('Driftdock is still open. Quit it from its Settings and try again.', mbError, MB_OK, IDOK);
+  if not Result then SuppressibleMsgBox('Driftdock or its file window is still open. Close the file window, quit Driftdock from its Settings and try again.', mbError, MB_OK, IDOK);
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);

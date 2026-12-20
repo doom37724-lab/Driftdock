@@ -20,6 +20,10 @@ public sealed record Settings
     public string ColourRight { get; init; } = "#5B3FA8";
     public bool ClipboardOn { get; init; } = true;
     public bool VideoMode { get; init; }
+    /// <summary>Keep a list of file names and sizes, for instant search. Off deletes it.</summary>
+    public bool FileList { get; init; } = true;
+    /// <summary>The file window was put on the dock once. Taken off by its owner, it stays off.</summary>
+    public bool FilesPinned { get; init; }
     public bool DailyUpdateCheck { get; init; }
     public DateTime? LastUpdateCheck { get; init; }
     /// <summary>The shortcut that opens the pill: Windows' modifier bits (1 Alt, 2 Ctrl, 4 Shift) and a key code.</summary>

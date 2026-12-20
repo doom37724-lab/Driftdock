@@ -119,7 +119,7 @@ sealed class SearchTab(App app) : Tab(app)
         await Search.LoadApps();
         if (_box.Text.Length > 0) Type();
     }
-    public override void Hidden() { _wait.Stop(); _turn++; Fill([]); }
+    public override void Hidden() { _wait.Stop(); _turn++; Fill([]); _ = Task.Run(Driftdock.Files.Lists.Close); }
 
     async void Type()
     {
@@ -136,11 +136,14 @@ sealed class SearchTab(App app) : Tab(app)
     async void Files()
     {
         int turn = _turn; var words = _box.Text;
-        var f = App.Store.Now.VideoMode ? [] : await Search.Files(words);   // file names can be private
+        var f = App.Store.Now.VideoMode ? [] : await Find(words);   // file names can be private
         if (turn != _turn) return;
         Fill([.. Search.Apps(words).Take(f.Count > 0 ? 4 : 7), .. f], keep: true);
         if (_now.Count == 0) _head.Text = "Nothing found";
     }
+    /// <summary>Driftdock's own list when there is one, else the one Windows keeps.</summary>
+    static async Task<List<Found>> Find(string words) =>
+        await Task.Run(() => Driftdock.Files.Lists.Ready ? Driftdock.Files.Lists.Find(words, 7).ConvertAll(e => new Found(e.Name, System.IO.Path.GetDirectoryName(e.Path) ?? "", e.Path, false)) : null) ?? await Search.Files(words);
     void Fill(List<Found> items, bool keep = false)
     {
         _now = items.Take(7).ToList(); if (!keep || _at >= _now.Count) _at = 0;
@@ -158,7 +161,7 @@ sealed class SearchTab(App app) : Tab(app)
     }
     static async void Load(Image i, string target) => i.Source = await Task.Run(() => Icons.Get(target, 32));
     void Mark() { for (int i = 0; i < _list.Children.Count; i++) ((Button)_list.Children[i]).Background = i == _at && _box.Text.Length > 0 ? Make.Brush("Hover") : Brushes.Transparent; }
-    void Open(Found f) { App.Pill.CloseUp(false); App.Launch(f.Target); }
+    void Open(Found f) { App.Pill.CloseUp(false); if (!f.IsApp && System.IO.Directory.Exists(f.Target)) App.OpenFiles(f.Target); else App.Launch(f.Target); }
 }
 
 sealed class NotesTab(App app) : Tab(app)

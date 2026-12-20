@@ -34,8 +34,8 @@ try {
   Wait-A 4
   & "$PSScriptRoot\shot.ps1" $x 0 $wide 110 "$Out\small.png"; if ($Demo) { & "$PSScriptRoot\shot.ps1" $x ($sh-110) $wide 110 "$Out\dock.png" } else { & "$PSScriptRoot\shot.ps1" ($sw/2-560) ($sh-110) 1120 110 "$Out\dock.png" }
   if ($Cost) { Wait-A 6; "At rest:"; & "$PSScriptRoot\cost.ps1" $p.Id 30 }
-  foreach ($t in "music", "search", "notes", "quick") {
-    Start-Process $exe -Wait; Wait-A 1.5; & "$PSScriptRoot\shot.ps1" $x 0 $wide 440 "$Out\$t.png"
+  foreach ($t in "music", "search", "files", "notes", "quick") {
+    Start-Process $exe -Wait; Wait-A 1.5; & "$PSScriptRoot\shot.ps1" $x 0 $wide 480 "$Out\$t.png"
     if ($Cost) { Wait-A 2; "${t}:"; & "$PSScriptRoot\cost.ps1" $p.Id 10 } }
   Start-Process $exe -Wait; Wait-A 1.5; $h = [Wn]::FindWindow([NullString]::Value, "Driftdock settings"); [void][Wn]::SetWindowPos($h, [IntPtr](-1), 0, 0, 0, 0, 0x13); Wait-A 1; $r = New-Object Wn+R; [void][Wn]::GetWindowRect($h, [ref]$r)
   & "$PSScriptRoot\shot.ps1" $r.L $r.T ($r.Rt-$r.L) ($r.B-$r.T) "$Out\settings.png"

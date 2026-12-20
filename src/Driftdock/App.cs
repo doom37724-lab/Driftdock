@@ -23,22 +23,22 @@ sealed class App : Application
 
     public Store Store { get; } = new(); public Clips Clips { get; } = new(); public Media Media { get; } public Updates Updates { get; } = new(); public Links Links { get; } = new();
     public PillWindow Pill { get; private set; } = null!; public Release? NewVersion { get; private set; }
-    DockWindow? _dock; AppBar? _bar; SettingsWindow? _settings; Process? _guard; DateTime _guardTried;
+    DockWindow? _dock; AppBar? _bar; SettingsWindow? _settings; readonly Files.Keeper _keeper = new(); Front _front; int _seconds; Process? _guard; DateTime _guardTried;
     readonly DispatcherTimer _tick = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) }, _soon = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(120) };
     Native.WinEventProc? _onEvent; readonly List<nint> _hooks = []; nint _hwnd; uint _taskbarMade; int _minute = -1; DateTime _coloursAt, _peekUntil; bool _peek, _reading; Scheme _scheme = Scheme.Neutral;
 
     [STAThread]
     static void Main(string[] args)
     {
-        if (args is ["--scan", var root, var file])
+        if (args is ["--scan", var root, var file, ..])
         {
             // the app holds the other end of the input line: when it closes, this has to end too
-            if (Console.IsInputRedirected) new Thread(() => { try { while (Console.In.Read() >= 0) { } } catch (IOException) { } Environment.Exit(1); }) { IsBackground = true }.Start();
+            if (args.Contains("--tied")) new Thread(() => { try { while (Console.In.Read() >= 0) { } } catch (IOException) { } Environment.Exit(1); }) { IsBackground = true }.Start();
             Environment.ExitCode = Files.Scan.Run(root, file); return; }
         using var one = new Mutex(true, @"Local\" + Tag, out bool first);
         using var open = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\" + Tag + ".Open");
         using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\" + Tag + ".Quit");
-        bool leave = args.Contains("--quit");   // the installer asks this before it replaces the files
+        bool leave = args.Contains("--quit"); if (leave) FilesApp.CloseAll();   // the installer asks this before it replaces the files
         if (!first || leave) { if (!first) { Native.AllowSetForegroundWindow(-1); (leave ? quit : open).Set(); } return; }   // already running: ask that one to open its pill
         var app = new App();
         var wait = ThreadPool.RegisterWaitForSingleObject(open, (_, _) => app.Dispatcher.BeginInvoke(() => { if (Quiet) app.Pill?.NextPicture(); else app.Pill?.Open(); }), null, -1, false);
@@ -58,7 +58,7 @@ sealed class App : Application
         if (!Quiet) SetHotkey(Store.Now.HotkeyMods, Store.Now.HotkeyKey);
         if (Demo) { Media.Pretend(); foreach (var t in new[] { "https://github.com/doom37724-lab/Driftdock", "Pick up bread, milk and a birthday card", "#F05C62" }) Clips.Add(new(t, null, null, DateTime.Now)); }
         Links.Changed += () => Dispatcher.BeginInvoke(() => _dock?.Minute());
-        Apply(); Store.Changed += Apply; Links.Start(); if (!Demo) Media.Start(); Colours();
+        PinFiles(); Apply(); Store.Changed += Apply; Links.Start(); if (!Demo) Media.Start(); Colours();
         _ = Search.LoadApps().ContinueWith(_ => Dispatcher.BeginInvoke(Soon));   // gives the dock its app names
         _onEvent = (_, ev, h, obj, child, _, _) =>
         {
@@ -80,6 +80,7 @@ sealed class App : Application
         _tick.Stop(); SystemEvents.UserPreferenceChanged -= Preference;
         foreach (var h in _hooks) Native.UnhookWinEvent(h);
         _bar?.Free(); if (!Quiet) Taskbar.Show();   // and the guard does it again
+        _keeper.Dispose();
         base.OnExit(e);
     }
 
@@ -150,7 +151,7 @@ sealed class App : Application
     {
         if (Pill is null) return;
         var front = FullScreen.Window(); Native.GetWindowThreadProcessId(front, out var owner); if (front != 0 && owner != Environment.ProcessId) LastFront = front;
-        var f = FullScreen.Read(); bool show = f != Front.FullScreen;
+        var f = _front = FullScreen.Read(); bool show = f != Front.FullScreen;
         if (!show && Pill.IsOpen) Pill.CloseUp(false);
         bool back = show && !Pill.Shown;
         Pill.Shown = show; Pill.Tuck(f == Front.Maximized && Store.Now.TuckOverMaximized);
@@ -181,11 +182,35 @@ sealed class App : Application
             Native.GetCursorPos(out var p);   // stay while the mouse is down there or one of its menus is open
             if (p.Y < Native.GetSystemMetrics(1) - 420 || Native.Class(Native.GetForegroundWindow()) is not ("Shell_TrayWnd" or "TopLevelWindowForOverflowXamlIsland" or "XamlExplorerHostIslandWindow") && p.Y < Native.GetSystemMetrics(1) - 60) _peek = false;
         }
-        Look();
+        Look(); if (++_seconds % 3 == 0) KeepList();
         var n = DateTime.Now;
         // the colours are read again every minute: live wallpapers change without telling anyone
         if (n.Minute != _minute) { _minute = n.Minute; Pill.Words(); _dock?.Minute(); if (Pill.Shown && DateTime.UtcNow - _coloursAt > TimeSpan.FromSeconds(50)) Colours(); DailyCheck(); }
         if (Store.Now.Reminders.Count > 0 && Store.Now.Reminders.Where(r => r.Due <= n).MinBy(r => r.Due) is { } due) Pill.Say(due);
+    }
+
+    /// <summary>Looks after the list for instant search, off to the side. A test copy only touches the drives it is given.</summary>
+    void KeepList()
+    {
+        bool wanted = Store.Now.FileList && (!Test || Environment.GetEnvironmentVariable("DRIFTDOCK_ROOTS") is { Length: > 0 }), quiet = _front == Front.FullScreen || SystemParameters.PowerLineStatus == PowerLineStatus.Offline;
+        _ = Task.Run(() => _keeper.Look(wanted, quiet));
+    }
+
+    static string FilesExe => Path.Combine(AppContext.BaseDirectory, "DriftdockFiles.exe");
+    /// <summary>Puts the file window on the dock, next to File Explorer, the first time only.</summary>
+    void PinFiles()
+    {
+        if (Store.Now.FilesPinned || !File.Exists(FilesExe)) return;
+        var p = Pins.Where(x => !AppWindows.Same(x.Target, FilesExe)).ToList(); int at = p.FindIndex(x => x.Target.EndsWith("\\explorer.exe", StringComparison.OrdinalIgnoreCase));
+        p.Insert(at + 1, new("Driftdock Files", FilesExe)); Store.Set(s => s with { Pins = p, FilesPinned = true });
+    }
+    /// <summary>Opens the file window, at a folder or with a file chosen.</summary>
+    public void OpenFiles(string path)
+    {
+        Pill.CloseUp(false); _launch = (DateTime.UtcNow.AddSeconds(12), LastFront, AppWindows.Read().SelectMany(a => a.Windows).ToHashSet());
+        var i = new ProcessStartInfo(FilesExe) { UseShellExecute = false }; if (path.Length > 0) i.ArgumentList.Add(path);
+        try { if (!Quiet) Native.AllowSetForegroundWindow(-1); Process.Start(i)?.Dispose(); } catch (System.ComponentModel.Win32Exception ex) { Log.Write("The file window did not start", ex); }
+        Soon();
     }
 
     async void Colours()

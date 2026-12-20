@@ -55,7 +55,7 @@ sealed class Keeper : IDisposable
         foreach (var f in Directory.EnumerateFiles(Lists.Folder, "*.part")) try { File.Delete(f); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         _missed.TryRemove(root, out _);   // what is missed from here on counts for the next time
         // the open input line ends when Driftdock does, however it ends, and the scan ends with it
-        var i = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "Driftdock.exe")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true }; i.ArgumentList.Add("--scan"); i.ArgumentList.Add(root); i.ArgumentList.Add(_file);
+        var i = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "Driftdock.exe")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true }; i.ArgumentList.Add("--scan"); i.ArgumentList.Add(root); i.ArgumentList.Add(_file); i.ArgumentList.Add("--tied");
         try { _scan = Process.Start(i); } catch (System.ComponentModel.Win32Exception ex) { _missed[root] = true; Sys.Log.Write("The search list could not be started", ex); }
     }
     void Finished(Process p)

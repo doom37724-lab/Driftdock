@@ -7,7 +7,7 @@ namespace Driftdock.Sys;
 
 sealed record Found(string Name, string Where, string Target, bool IsApp);
 
-/// <summary>Finds apps, recent files and files, using the list Windows Search already keeps. Driftdock itself never scans your drives.</summary>
+/// <summary>Finds apps, recent files and files, using the list Windows Search already keeps. Driftdock's own, faster list is in Files/Index.cs.</summary>
 static class Search
 {
     static volatile List<Found> _apps = []; static DateTime _read;
@@ -15,15 +15,23 @@ static class Search
 
     public static string? NameOf(string target) => _apps.Find(a => AppWindows.Same(a.Target, target))?.Name;
 
-    /// <summary>Windows' app list wants a thread of its own kind (STA).</summary>
-    static Task<T> Sta<T>(Func<T> work)
+    /// <summary>
+    /// Windows' app list wants a thread of its own kind (STA). Each job keeps its thread for good: when such a thread ends, its Windows objects
+    /// die with it, and a later job could be handed one of the dead ones.
+    /// </summary>
+    sealed class Lane
     {
-        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var t = new Thread(() => { try { done.SetResult(work()); } catch (Exception ex) { done.SetException(ex); } }) { IsBackground = true };
-        t.SetApartmentState(ApartmentState.STA); t.Start(); return done.Task;
+        readonly System.Collections.Concurrent.BlockingCollection<Action> _jobs = [];
+        public Lane() { var t = new Thread(() => { foreach (var j in _jobs.GetConsumingEnumerable()) j(); }) { IsBackground = true }; t.SetApartmentState(ApartmentState.STA); t.Start(); }
+        public Task<T> Run<T>(Func<T> work)
+        {
+            var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _jobs.Add(() => { try { done.SetResult(work()); } catch (Exception ex) { done.SetException(ex); } }); return done.Task;
+        }
     }
+    static readonly Lane AppLane = new(), FileLane = new(), RecentLane = new();
 
-    public static Task LoadApps() => Sta(() =>
+    public static Task LoadApps() => AppLane.Run(() =>
     {
         lock (Gate)
         {
@@ -73,7 +81,7 @@ static class Search
             + string.Join(" AND ", parts.Select(p => $"CONTAINS(System.FileName, '\"{p}*\"')")) + " ORDER BY System.DateModified DESC";
     }
 
-    public static Task<List<Found>> Files(string words) => Sta(() =>
+    public static Task<List<Found>> Files(string words) => FileLane.Run(() =>
     {
         var list = new List<Found>();
         if (Query(words) is not { } sql) return list;
@@ -89,7 +97,7 @@ static class Search
     });
 
     /// <summary>The files Windows lists as opened lately, newest first. Files that are gone or on network drives are left out.</summary>
-    public static Task<List<Found>> Recent(int most) => Sta(() =>
+    public static Task<List<Found>> Recent(int most) => RecentLane.Run(() =>
     {
         var list = new List<Found>();
         try
@@ -103,7 +111,7 @@ static class Search
                 if (list.Count == most) break;
             }
         }
-        catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException or RuntimeBinderException) { }
+        catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException or RuntimeBinderException or InvalidComObjectException) { }
         return list;
     });
 }

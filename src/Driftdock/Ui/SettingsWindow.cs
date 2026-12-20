@@ -29,6 +29,8 @@ sealed class SettingsWindow : Window
         Head("Privacy");
         Switch("Remember what I copy", "Kept in memory only, and forgotten when Driftdock closes. Passwords that a password manager marks as private are never kept.", s.ClipboardOn, v => app.Store.Set(x => x with { ClipboardOn = v }));
         Switch("Video mode", "Hides your clipboard, files, reminders and window names while you record.", s.VideoMode, v => app.Store.Set(x => x with { VideoMode = v }));
+        Head("Files");
+        Switch("Instant file search", "Keeps a list of the names and sizes of your files, on this PC only. It is made again about once a day, never during a game or on battery. Switching this off deletes the list.", s.FileList, v => app.Store.Set(x => x with { FileList = v }));
         Head("Start and updates");
         Switch("Start with Windows", "", app.StartsWithWindows, v => app.StartsWithWindows = v);
         Switch("Look for updates once a day", "Asks GitHub for the newest version number. Nothing about you or your PC is sent.", s.DailyUpdateCheck, v => app.Store.Set(x => x with { DailyUpdateCheck = v }));
@@ -104,6 +106,8 @@ sealed class SettingsWindow : Window
         var f = await _app.Updates.Download(r, System.IO.Path.Combine(Store.Folder, "update"), new Progress<double>(p => _news.Text = $"Downloading {p * 100:0}%"));
         _check.IsEnabled = true;
         if (f is null) { _news.Text = "The download failed or was damaged, so it was thrown away. Nothing changed."; return; }
+        FilesApp.CloseAll(); for (int i = 0; i < 100 && FilesApp.Running; i++) { _news.Text = "Waiting for the file window to close..."; await Task.Delay(200); }
+        if (FilesApp.Running) { _news.Text = "The file window is still busy. Try again when it's done."; return; }
         _news.Text = "Installing. Driftdock closes for a moment and opens again.";
         try { Process.Start(new ProcessStartInfo(f, "/SILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE") { UseShellExecute = true })?.Dispose(); _app.Shutdown(); }
         catch (System.ComponentModel.Win32Exception ex) { Log.Write("The installer did not start", ex); _news.Text = "Windows would not start the installer. Nothing changed."; }
