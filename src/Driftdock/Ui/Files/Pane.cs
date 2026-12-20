@@ -188,7 +188,8 @@ sealed class Pane : Border
     }
 
     // ---- choosing and dragging
-    public void FocusList() { if (App.Quiet) return; if (_list.SelectedItem is { } s) { _list.UpdateLayout(); if (_list.ItemContainerGenerator.ContainerFromItem(s) is ListBoxItem i) { i.Focus(); return; } } _list.Focus(); }
+    /// <summary>Moving the keyboard to a line can make Windows choose only that line; what was chosen is put back.</summary>
+    public void FocusList() { if (App.Quiet) return; if (_list.SelectedItem is { } s) { _list.UpdateLayout(); if (_list.ItemContainerGenerator.ContainerFromItem(s) is ListBoxItem i) { var had = Chosen; i.Focus(); if (_list.SelectedItems.Count != had.Count) Pick(had); return; } } _list.Focus(); }
     public void Pick(IEnumerable<Row> rows) => _list.Choose(rows);
     public void PickAll() => _list.SelectAll();
     public void Light() { var cut = _w.CutNow; foreach (var r in _rows) r.Seen = cut.Contains(r.E.Path) ? .45 : 1; }

@@ -21,7 +21,14 @@ sealed class DockWindow : GlassWindow
     public DockWindow(App app)
     {
         _app = app; Title = "Driftdock dock";
-        var s = Make.Button(StartTiles(out var bounce), "Start", () => { bounce(); Native.Press(0x5B); }); s.Width = 42; s.Height = 42; _bar.Children.Add(s);
+        var s = Make.Button(StartTiles(out var bounce), "Start", () => { bounce(); app.ToggleStart(true); }); s.Width = 42; s.Height = 42;
+        s.MouseRightButtonUp += (_, e) =>
+        {
+            e.Handled = true; var m = new ContextMenu { PlacementTarget = s, Placement = System.Windows.Controls.Primitives.PlacementMode.Top, VerticalOffset = -8 };
+            m.Items.Add(Make.Item("Windows' own Start menu", () => Native.Press(0x5B))); m.Items.Add(Make.Item("Power user menu (Windows key + X)", () => Native.Press(0x5B, 0x58))); m.Items.Add(Make.Item("Driftdock settings", app.OpenSettings));
+            Native.SetForegroundWindow(Handle); m.IsOpen = true;
+        };
+        _bar.Children.Add(s);
         _bar.Children.Add(Tool("\uE721", "Search", () => app.Pill.Open(1), 17)); _bar.Children.Add(_apps); _bar.Children.Add(Line());
         _bar.Children.Add(Tool("\uE70E", "Small app icons (shows the Windows taskbar for a moment)", app.PeekTaskbar, 11, 28));
         var links = new StackPanel { Orientation = Orientation.Horizontal }; _blue.Margin = new(0, 0, 8, 0); links.Children.Add(_blue); links.Children.Add(_net);
@@ -69,6 +76,8 @@ sealed class DockWindow : GlassWindow
     int _inset;
     /// <summary>Real pixels to stay above the bottom: the taskbar's height when it is kept.</summary>
     public int Inset { set { if (_inset == value) return; _inset = value; Arrange(); } }
+    /// <summary>The same, in the units windows use.</summary>
+    public double Lift => _inset / Scale;
     protected override bool ActiveOnClick => true;
     protected override Rect Place() => new(0, SystemParameters.PrimaryScreenHeight - WinH - _inset / Scale, SystemParameters.PrimaryScreenWidth, WinH);
     protected override void Ready() { UpdateLayout(); Fit(0); _first = false; }

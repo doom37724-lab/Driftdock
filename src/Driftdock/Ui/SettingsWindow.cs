@@ -21,6 +21,7 @@ sealed class SettingsWindow : Window
         Head("Dock and taskbar");
         Switch("Show the dock", "The bar at the bottom with your apps.", s.DockOn, v => app.Store.Set(x => x with { DockOn = v }));
         Switch("Hide the Windows taskbar", "The dock takes its place. It comes back by itself when Driftdock closes.", s.HideTaskbar, v => app.Store.Set(x => x with { HideTaskbar = v }));
+        Switch("Driftdock's own Start menu", "Opens from the dock and with the Windows key. To notice that key, Driftdock checks whether a pressed key is the Windows key; nothing you type is kept. In full-screen games the key works as always.", s.OwnStart, v => app.Store.Set(x => x with { OwnStart = v }));
         Head("Pill");
         Switch("Shrink over maximized windows", "Leaves room for browser tabs. Move the mouse to the top to get the pill back.", s.TuckOverMaximized, v => app.Store.Set(x => x with { TuckOverMaximized = v }));
         Row("Shortcut", "Click the box and press the keys you want. Needs Ctrl or Alt.", Hotkey());

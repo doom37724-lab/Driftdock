@@ -95,7 +95,7 @@ sealed class PillWindow : GlassWindow
     }
 
     /// <summary>For the picture script: goes to the next page each time, without ever touching the keyboard.</summary>
-    public void NextPicture() { if (!IsOpen) Open(0); else if (_tab < _tabs.Length - 1) Go(_tab + 1); else { CloseUp(false); _app.OpenSettings(); } }
+    public void NextPicture() { if (!IsOpen) Open(0); else if (_tab < _tabs.Length - 1) Go(_tab + 1); else { CloseUp(false); _app.ToggleStart(false); } }
 
     public void Toggle() { if (IsOpen) CloseUp(true); else Open(); }
     public void Open(int tab = -1)

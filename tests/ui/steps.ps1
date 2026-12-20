@@ -70,6 +70,14 @@ if ($Out) { [W]::Shot($pill, "$Out\t-quick.png") }
 Press $pillUi "Video mode"; Key $pill 0x1B; Check "Esc closes it" (Until { [W]::Height($pill) -lt 70 }); Start-Sleep 1
 Check "closed pill shows no leftovers of the panel" ($null -eq (Named $pillUi "Quick controls"))
 
+# Start
+Press $dockUi "Start"; Check "Start opens" (Until { [W]::Find($p.Id, "Driftdock Start") -ne 0 }); Start-Sleep 1; $st = [W]::Find($p.Id, "Driftdock Start"); $stUi = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$st)
+Check "Start has pinned apps" (Until { $null -ne (Named $stUi "Notepad") }); if ($Out) { [W]::Shot($st, "$Out\t-start.png") }
+Press $stUi "All apps"; Check "all apps are listed" (Until { $null -ne (Named $stUi "Back") -and $null -ne (Named $stUi "Character Map") }); Press $stUi "Back"; Start-Sleep -Milliseconds 400
+Put $stUi "Search in Start" "holiday budget"; Check "Start finds files" (Until { $null -ne (Named $stUi "Holiday budget 2026.txt") }); Key $st 0x1B; Start-Sleep -Milliseconds 400; Key $st 0x1B; Check "Esc closes Start" (Until { -not [W]::IsWindowVisible($st) })
+Press $dockUi "Start"; Check "Start opens again" (Until { [W]::IsWindowVisible($st) }); Start-Sleep -Milliseconds 500; [void][W]::PostMessage([IntPtr]$st, 6, 1, 0); Start-Sleep -Milliseconds 300; [void][W]::PostMessage([IntPtr]$st, 6, 0, 0)   # an invisible desktop has no window in front, so the message Windows sends is sent here
+Check "Start closes when it loses the keyboard" (Until { -not [W]::IsWindowVisible($st) })
+
 # manners
 [void][W]::ShowWindow($win, 3); [void][W]::SetForegroundWindow($win); Start-Sleep 2
 $sw = [W]::GetSystemMetrics(0); $sh = [W]::GetSystemMetrics(1)

@@ -37,6 +37,7 @@ try {
   foreach ($t in "music", "search", "files", "notes", "quick") {
     Start-Process $exe -Wait; Wait-A 1.5; & "$PSScriptRoot\shot.ps1" $x 0 $wide 480 "$Out\$t.png"
     if ($Cost) { Wait-A 2; "${t}:"; & "$PSScriptRoot\cost.ps1" $p.Id 10 } }
+  Start-Process $exe -Wait; Wait-A 2; & "$PSScriptRoot\shot.ps1" ($sw/2-460) ($sh-760) 920 760 "$Out\start.png"
   Start-Process $exe -Wait; Wait-A 1.5; $h = [Wn]::FindWindow([NullString]::Value, "Driftdock settings"); [void][Wn]::SetWindowPos($h, [IntPtr](-1), 0, 0, 0, 0, 0x13); Wait-A 1; $r = New-Object Wn+R; [void][Wn]::GetWindowRect($h, [ref]$r)
   & "$PSScriptRoot\shot.ps1" $r.L $r.T ($r.Rt-$r.L) ($r.B-$r.T) "$Out\settings.png"
 } finally { Stop-Process -Id $p.Id -ErrorAction SilentlyContinue; $back | ForEach-Object { $_.Close() }; if (Test-Path "$data\errors.log") { Get-Content "$data\errors.log" }; Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue }

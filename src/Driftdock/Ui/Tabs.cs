@@ -142,7 +142,7 @@ sealed class SearchTab(App app) : Tab(app)
         if (_now.Count == 0) _head.Text = "Nothing found";
     }
     /// <summary>Driftdock's own list when there is one, else the one Windows keeps.</summary>
-    static async Task<List<Found>> Find(string words) =>
+    internal static async Task<List<Found>> Find(string words) =>
         await Task.Run(() => Driftdock.Files.Lists.Ready ? Driftdock.Files.Lists.Find(words, 7).ConvertAll(e => new Found(e.Name, System.IO.Path.GetDirectoryName(e.Path) ?? "", e.Path, false)) : null) ?? await Search.Files(words);
     void Fill(List<Found> items, bool keep = false)
     {
@@ -150,14 +150,18 @@ sealed class SearchTab(App app) : Tab(app)
         _list.Children.Clear();
         foreach (var f in _now)
         {
-            var row = Make.Columns(new(30), GridLength.Auto, Make.Star());
-            var pic = Make.Image(null, 20); pic.HorizontalAlignment = HorizontalAlignment.Left; row.Children.Add(pic.At(0, 0)); Load(pic, f.Target);
-            var n = Make.Text(f.Name, 13.5); n.MaxWidth = 330; row.Children.Add(n.At(0, 1));
-            var w = Make.Text(f.Where, 11.5, "Faint"); w.Margin = new(12, 1, 0, 0); row.Children.Add(w.At(0, 2));
-            var b = Make.Button(row, f.Name, () => Open(f), false); b.HorizontalContentAlignment = HorizontalAlignment.Stretch; b.Padding = new(9, 5, 9, 5); b.IsTabStop = false;
-            _list.Children.Add(b);
+            var b = Line(f, () => Open(f)); b.Padding = new(9, 5, 9, 5); b.IsTabStop = false; _list.Children.Add(b);
         }
         Mark();
+    }
+    /// <summary>One app or file: its icon, its name and where it is.</summary>
+    internal static Button Line(Found f, Action click, double most = 330)
+    {
+        var row = Make.Columns(new(30), GridLength.Auto, Make.Star());
+        var pic = Make.Image(null, 20); pic.HorizontalAlignment = HorizontalAlignment.Left; row.Children.Add(pic.At(0, 0)); Load(pic, f.Target);
+        var n = Make.Text(f.Name, 13.5); n.MaxWidth = most; row.Children.Add(n.At(0, 1));
+        var w = Make.Text(f.Where, 11.5, "Faint"); w.Margin = new(12, 1, 0, 0); row.Children.Add(w.At(0, 2));
+        var b = Make.Button(row, f.Name, click, false); b.HorizontalContentAlignment = HorizontalAlignment.Stretch; b.Padding = new(10, 8, 10, 8); return b;
     }
     static async void Load(Image i, string target) => i.Source = await Task.Run(() => Icons.Get(target, 32));
     void Mark() { for (int i = 0; i < _list.Children.Count; i++) ((Button)_list.Children[i]).Background = i == _at && _box.Text.Length > 0 ? Make.Brush("Hover") : Brushes.Transparent; }

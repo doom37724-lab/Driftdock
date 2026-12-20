@@ -90,6 +90,9 @@ static class Native
     public static string Title(nint h) { var s = new StringBuilder(260); GetWindowTextW(h, s, 260); return s.ToString(); }
     public static string Class(nint h) { var s = new StringBuilder(128); GetClassNameW(h, s, 128); return s.ToString(); }
 
+    [DllImport("secur32.dll", CharSet = CharSet.Unicode)] static extern bool GetUserNameExW(int kind, System.Text.StringBuilder s, ref int n);
+    /// <summary>The name Windows shows for this person. Only ever put on the screen.</summary>
+    public static string Who() { var s = new System.Text.StringBuilder(256); int n = 256; return GetUserNameExW(3, s, ref n) && s.Length > 0 ? s.ToString() : Environment.UserName; }
     public static void Press(params byte[] keys)
     {
         foreach (var k in keys) keybd_event(k, 0, 0, 0);

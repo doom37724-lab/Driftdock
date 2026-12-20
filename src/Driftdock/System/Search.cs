@@ -13,6 +13,8 @@ static class Search
     static volatile List<Found> _apps = []; static DateTime _read;
     static readonly object Gate = new();
 
+    /// <summary>Every app in Windows' list.</summary>
+    public static List<Found> All => _apps;
     public static string? NameOf(string target) => _apps.Find(a => AppWindows.Same(a.Target, target))?.Name;
 
     /// <summary>

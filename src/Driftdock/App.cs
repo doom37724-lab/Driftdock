@@ -41,7 +41,7 @@ sealed class App : Application
         bool leave = args.Contains("--quit"); if (leave) FilesApp.CloseAll();   // the installer asks this before it replaces the files
         if (!first || leave) { if (!first) { Native.AllowSetForegroundWindow(-1); (leave ? quit : open).Set(); } return; }   // already running: ask that one to open its pill
         var app = new App();
-        var wait = ThreadPool.RegisterWaitForSingleObject(open, (_, _) => app.Dispatcher.BeginInvoke(() => { if (Quiet) app.Pill?.NextPicture(); else app.Pill?.Open(); }), null, -1, false);
+        var wait = ThreadPool.RegisterWaitForSingleObject(open, (_, _) => app.Dispatcher.BeginInvoke(() => { if (Quiet && app._start is { IsOpen: true } s) { s.Close(false); app.OpenSettings(); } else if (Quiet) app.Pill?.NextPicture(); else app.Pill?.Open(); }), null, -1, false);
         var end = ThreadPool.RegisterWaitForSingleObject(quit, (_, _) => app.Dispatcher.BeginInvoke(app.Shutdown), null, -1, true);
         app.Run(); wait.Unregister(null); end.Unregister(null);
     }
@@ -55,6 +55,7 @@ sealed class App : Application
         Clips.On = Store.Now.ClipboardOn && !Quiet;
         Pill = new(this); Pill.SourceInitialized += (_, _) => { _hwnd = new WindowInteropHelper(Pill).Handle; HwndSource.FromHwnd(_hwnd).AddHook(Message); Native.AddClipboardFormatListener(_hwnd); };
         Pill.Show(); _taskbarMade = Native.RegisterWindowMessageW("TaskbarCreated");
+        if (!Quiet && !Test) Native.RegisterHotKey(_hwnd, 2, 0x4000, WinKey.Signal);   // this signal also lets the menu take the keyboard
         if (!Quiet) SetHotkey(Store.Now.HotkeyMods, Store.Now.HotkeyKey);
         if (Demo) { Media.Pretend(); foreach (var t in new[] { "https://github.com/doom37724-lab/Driftdock", "Pick up bread, milk and a birthday card", "#F05C62" }) Clips.Add(new(t, null, null, DateTime.Now)); }
         Links.Changed += () => Dispatcher.BeginInvoke(() => _dock?.Minute());
@@ -80,8 +81,18 @@ sealed class App : Application
         _tick.Stop(); SystemEvents.UserPreferenceChanged -= Preference;
         foreach (var h in _hooks) Native.UnhookWinEvent(h);
         _bar?.Free(); if (!Quiet) Taskbar.Show();   // and the guard does it again
-        _keeper.Dispose();
+        WinKey.On = false; _keeper.Dispose();
         base.OnExit(e);
+    }
+
+    StartWindow? _start;
+    /// <summary>Opens or closes the Start menu: Driftdock's own, or the one of Windows when that is chosen in Settings.</summary>
+    public void ToggleStart(bool click)
+    {
+        if (!Store.Now.OwnStart) { Native.Press(0x5B); return; }
+        if (_front == Front.FullScreen && _start is not { IsOpen: true }) return;
+        if (_start is null) { _start = new(this, (_dock?.Lift ?? 0)); _start.Show(); _start.Colours(_scheme); _start.Shown = false; }
+        _start.Toggle(click);
     }
 
     /// <summary>Puts the settings to work.</summary>
@@ -109,6 +120,7 @@ sealed class App : Application
     nint Message(nint h, int msg, nint w, nint l, ref bool handled)
     {
         if (msg == 0x31D) Clips.Copied();
+        else if (msg == 0x312 && w == 2) ToggleStart(false);
         else if (msg == 0x312) Pill.Toggle();
         else if (msg == _taskbarMade) { Look(); if (_bar is not null) { _bar.Free(); Strip(); } }   // Explorer restarted
         return 0;
@@ -152,7 +164,8 @@ sealed class App : Application
         if (Pill is null) return;
         var front = FullScreen.Window(); Native.GetWindowThreadProcessId(front, out var owner); if (front != 0 && owner != Environment.ProcessId) LastFront = front;
         var f = _front = FullScreen.Read(); bool show = f != Front.FullScreen;
-        if (!show && Pill.IsOpen) Pill.CloseUp(false);
+        if (!show) { if (Pill.IsOpen) Pill.CloseUp(false); _start?.Close(false); }
+        if (!Quiet && !Test) WinKey.On = show && Store.Now is { OwnStart: true, DockOn: true };
         bool back = show && !Pill.Shown;
         Pill.Shown = show; Pill.Tuck(f == Front.Maximized && Store.Now.TuckOverMaximized);
         if (_dock is not null) _dock.Shown = show && !_peek;
@@ -219,7 +232,7 @@ sealed class App : Application
         Scheme got; try { got = await Task.Run(() => Wallpaper.Read(s)); } catch (Exception ex) when (ex is ExternalException) { Log.Write("Could not read the wallpaper colours", ex); return; }
         if (asked != _coloursUsed || got == _scheme) return;   // changed again meanwhile, or nothing new
         _scheme = got;
-        Make.Colours(_scheme); Pill.Colours(_scheme); _dock?.Colours(_scheme);
+        Make.Colours(_scheme); Pill.Colours(_scheme); _dock?.Colours(_scheme); _start?.Colours(_scheme);
     }
 
     public void ToggleMic() { Audio.SetMicMuted(Audio.MicMuted != true); _dock?.Minute(); if (!Pill.IsOpen && !Quiet && LastFront != 0) Native.SetForegroundWindow(LastFront); }

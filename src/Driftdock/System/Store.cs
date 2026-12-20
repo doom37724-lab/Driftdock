@@ -30,6 +30,10 @@ public sealed record Settings
     public int HotkeyMods { get; init; } = 3;
     public int HotkeyKey { get; init; } = 0x20;
     public List<Pin>? Pins { get; init; }
+    /// <summary>Driftdock's own Start menu, on the dock and on the Windows key.</summary>
+    public bool OwnStart { get; init; } = true;
+    /// <summary>Null until something is pinned or removed: then a few common apps are shown.</summary>
+    public List<Pin>? StartPins { get; init; }
     public List<Reminder> Reminders { get; init; } = [];
 }
 
