@@ -24,14 +24,17 @@ static class Icons
         return made;
     }
 
-    static BitmapSource? Make(string target, int size)
+    /// <summary>A small picture of what is in the file, as File Explorer shows it; null when there is none. Not kept.</summary>
+    public static BitmapSource? Preview(string path, int size) => Make(path, size, 8);
+
+    static BitmapSource? Make(string target, int size, int how = 4)
     {
         nint bmp = 0;
         try
         {
             var iid = typeof(IFactory).GUID;
             if (SHCreateItemFromParsingName(target, 0, ref iid, out var f) != 0) return null;
-            if (f.GetImage(new() { W = size, H = size }, 4, out bmp) != 0 || bmp == 0) return null;   // 4 = the icon, not a preview
+            if (f.GetImage(new() { W = size, H = size }, how, out bmp) != 0 || bmp == 0) return null;   // 4 = the icon, not a preview
             if (Native.Dots(bmp) is not var (dots, w, h)) return null;
             // some icons come with their colours already mixed with the see-through part and some don't; a colour stronger than its alpha gives it away
             bool plain = false; for (int i = 0; i < dots.Length && !plain; i += 4) plain = dots[i] > dots[i + 3] || dots[i + 1] > dots[i + 3] || dots[i + 2] > dots[i + 3];

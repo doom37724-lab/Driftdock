@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The file window, as a program of its own: closing it frees everything, and trouble in a preview can't touch the dock. All code is in Driftdock. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <SelfContained>false</SelfContained>
+    <AssemblyName>DriftdockFiles</AssemblyName>
+    <RootNamespace>Driftdock</RootNamespace>
+    <ApplicationManifest>..\Driftdock\app.manifest</ApplicationManifest>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <ApplicationIcon>files.ico</ApplicationIcon>
+    <AssemblyTitle>Driftdock Files</AssemblyTitle>
+    <Description>Driftdock Files</Description>
+  </PropertyGroup>
+  <ItemGroup><RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="..\Driftdock\Driftdock.csproj" /></ItemGroup>
+</Project>

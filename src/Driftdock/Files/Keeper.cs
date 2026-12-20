@@ -39,8 +39,8 @@ sealed class Keeper : IDisposable
         {
             if (_tried.TryGetValue(root, out var t) && DateTime.UtcNow - t < TimeSpan.FromHours(3)) continue;
             var built = Lists.Newest(root)?.built;
-            // made before this run: anything could have changed while Driftdock was closed
-            if (built is { } b && b > Since && DateTime.UtcNow - b < TimeSpan.FromHours(24) && !_missed.ContainsKey(root)) continue;
+            // made before this run: things could have changed while Driftdock was closed
+            if (built is { } b && DateTime.UtcNow - b < TimeSpan.FromHours(b > Since ? 24 : 6) && !_missed.ContainsKey(root)) continue;
             Start(root); return;
         }
     }

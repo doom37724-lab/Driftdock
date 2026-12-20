@@ -104,6 +104,46 @@
       <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border Width="4" CornerRadius="2" Background="#50FFFFFF" /></ControlTemplate></Thumb.Template></Thumb></Track.Thumb></Track></Grid></ControlTemplate></Setter.Value></Setter>
   </Style>
 
+  <!-- the file lists -->
+  <DataTemplate x:Key="FileRow">
+    <Grid Height="34" Opacity="{Binding Seen}"><Grid.ColumnDefinitions><ColumnDefinition Width="28" /><ColumnDefinition Width="*" /><ColumnDefinition Width="{DynamicResource DateWidth}" /><ColumnDefinition Width="78" /></Grid.ColumnDefinitions>
+      <TextBlock x:Name="folder" Text="&#xE8B7;" FontFamily="{StaticResource Icons}" FontSize="16" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" />
+      <Image x:Name="icon" Source="{Binding Icon}" Width="18" Height="18" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="HighQuality" Visibility="Collapsed" />
+      <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0">
+        <TextBlock Text="{Binding Name}" FontFamily="{StaticResource Text}" FontSize="13" Foreground="{StaticResource Ink}" TextTrimming="CharacterEllipsis" />
+        <TextBlock x:Name="where" Text="{Binding Where}" FontFamily="{StaticResource Text}" FontSize="11" Foreground="{StaticResource Faint}" TextTrimming="CharacterEllipsis" /></StackPanel>
+      <TextBlock Grid.Column="2" Text="{Binding When}" FontFamily="{StaticResource Text}" FontSize="12" Foreground="{StaticResource Soft}" VerticalAlignment="Center" />
+      <TextBlock Grid.Column="3" Text="{Binding SizeText}" FontFamily="{StaticResource Text}" FontSize="12" Foreground="{StaticResource Soft}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+      <Border x:Name="bar" Grid.ColumnSpan="4" Height="2" CornerRadius="1" VerticalAlignment="Bottom" Background="{DynamicResource Fade}" Opacity=".8"><Border.RenderTransform><ScaleTransform ScaleX="{Binding Part}" /></Border.RenderTransform></Border></Grid>
+    <DataTemplate.Triggers>
+      <DataTrigger Binding="{Binding IsFile}" Value="True"><Setter TargetName="folder" Property="Visibility" Value="Collapsed" /><Setter TargetName="icon" Property="Visibility" Value="Visible" /><Setter TargetName="bar" Property="Opacity" Value=".35" /></DataTrigger>
+      <DataTrigger Binding="{Binding Where}" Value=""><Setter TargetName="where" Property="Visibility" Value="Collapsed" /></DataTrigger></DataTemplate.Triggers>
+  </DataTemplate>
+  <Style x:Key="FileItem" TargetType="ListBoxItem">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}" />
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+      <Border x:Name="b" CornerRadius="8" Padding="8,0" Margin="0,0,4,1" Background="Transparent" BorderThickness="1" BorderBrush="Transparent"><ContentPresenter /></Border>
+      <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{StaticResource Field}" /></Trigger>
+        <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="#34FFFFFF" /></Trigger>
+        <DataTrigger Binding="{Binding Drop}" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}" /></DataTrigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="FileList" TargetType="ListBox">
+    <Setter Property="SelectionMode" Value="Extended" /><Setter Property="TextSearch.TextPath" Value="Name" /><Setter Property="ItemTemplate" Value="{StaticResource FileRow}" /><Setter Property="ItemContainerStyle" Value="{StaticResource FileItem}" />
+    <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" /><Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel" /><Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBox"><ScrollViewer x:Name="scroll" Focusable="False" CanContentScroll="True" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Background="Transparent"><ItemsPresenter /></ScrollViewer></ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <!-- the pages of a PDF, and text to read -->
+  <Style x:Key="Pages" TargetType="ListBox">
+    <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel" />
+    <Setter Property="ItemTemplate"><Setter.Value><DataTemplate><Border Background="White" Width="{Binding Width}" Height="{Binding Height}" Margin="0,0,0,14"><Image Source="{Binding Pic}" RenderOptions.BitmapScalingMode="HighQuality" /></Border></DataTemplate></Setter.Value></Setter>
+    <Setter Property="ItemContainerStyle"><Setter.Value><Style TargetType="ListBoxItem"><Setter Property="Focusable" Value="False" /><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter HorizontalAlignment="Center" /></ControlTemplate></Setter.Value></Setter></Style></Setter.Value></Setter>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBox"><ScrollViewer Focusable="False" CanContentScroll="True" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"><ItemsPresenter /></ScrollViewer></ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Reading" TargetType="TextBox">
+    <Setter Property="Foreground" Value="{StaticResource Ink}" /><Setter Property="SelectionBrush" Value="{DynamicResource Accent}" />
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox"><Border CornerRadius="12" Background="{StaticResource Field}"><ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" /></Border></ControlTemplate></Setter.Value></Setter>
+  </Style>
+
   <Style TargetType="ToolTip">
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToolTip"><Border Background="{StaticResource Menu}" CornerRadius="7" Padding="9,5" BorderBrush="#30FFFFFF" BorderThickness="1">
       <ContentPresenter TextElement.Foreground="{StaticResource Ink}" TextElement.FontFamily="{StaticResource Text}" TextElement.FontSize="12" /></Border></ControlTemplate></Setter.Value></Setter>
