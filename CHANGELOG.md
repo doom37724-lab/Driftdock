@@ -12,8 +12,10 @@ Every version on GitHub is listed here, newest first. Downloads are on the [Rele
 
 ### Better
 - Search in the pill uses the new instant list when it's ready.
+- Maximized windows now fill the whole screen, without an empty strip beside the dock. A new switch in Settings lets the dock slide away over them.
 
 ### Fixed
+- The pill is always as wide as the song title.
 - Opening and closing search quickly could cause an error while reading recent files.
 
 ## 0.2.0

@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Driftdock.Sys;
 
@@ -14,7 +16,7 @@ sealed class StartWindow : GlassWindow
     /// <summary>Pinned at first, when they are there. Yours take their place as soon as you change anything.</summary>
     static readonly string[] First = ["Settings", "Microsoft Edge", "Microsoft Store", "Xbox", "Calculator", "Notepad", "Paint", "Photos", "Snipping Tool", "Clock", "Camera", "Terminal"];
     readonly App _app; readonly TextBox _box = new() { Tag = "Search apps and files", Padding = new(40, 11, 12, 11), FontSize = 14.5 };
-    readonly StackPanel _body = new(); readonly ScrollViewer _scroll; readonly Grid _all; readonly TextBlock _who = Make.Text("", 13);
+    readonly StackPanel _body = new(), _home = new(), _recent = new(); string _homeIs = "", _recentIs = "-"; readonly TranslateTransform _rise = new(); readonly ScrollViewer _scroll; readonly Grid _all; readonly TextBlock _who = Make.Text("", 13);
     readonly DispatcherTimer _wait = new() { Interval = TimeSpan.FromMilliseconds(150) }, _hide = new() { Interval = TimeSpan.FromMilliseconds(190) };
     List<Found> _found = []; readonly List<Button> _lines = []; int _at, _turn; bool _apps; nint _before; DateTime _closed; double _inset;
 
@@ -26,15 +28,15 @@ sealed class StartWindow : GlassWindow
     {
         _app = app; _inset = inset; Title = "Driftdock Start"; System.Windows.Automation.AutomationProperties.SetName(_box, "Search in Start");
         var field = new Grid { Margin = new(0, 0, 0, 12) }; field.Children.Add(_box); var glass = Make.Icon("\uE721", 15, "Soft"); glass.HorizontalAlignment = HorizontalAlignment.Left; glass.Margin = new(14, 0, 0, 0); glass.IsHitTestVisible = false; field.Children.Add(glass);
-        _scroll = new() { Content = _body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
+        _scroll = new() { Content = _home, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
         var foot = Make.Columns(GridLength.Auto, Make.Star(), GridLength.Auto, GridLength.Auto, GridLength.Auto); foot.Margin = new(0, 10, 0, 0);
         var face = new Border { Width = 32, Height = 32, CornerRadius = new(16), Background = Make.Brush("Hover"), Margin = new(8, 0, 10, 0), Child = Make.Icon("\uE77B", 14) }; foot.Children.Add(face.At(0, 0)); foot.Children.Add(_who.At(0, 1));
         foot.Children.Add(Tool("\uE8B7", "Files", () => { Close(false); _app.OpenFiles(""); }).At(0, 2)); foot.Children.Add(Tool("\uE713", "Windows settings", () => { Close(false); _app.Launch("ms-settings:"); }).At(0, 3));
         Button power = null!; power = Tool("\uE7E8", "Power", () => Power(power)); foot.Children.Add(power.At(0, 4));
-        _all = new() { Margin = new(Side + 22, 20, Side + 22, 14), Opacity = 0, VerticalAlignment = VerticalAlignment.Bottom };
+        _all = new() { Margin = new(Side + 22, 20, Side + 22, 14), Opacity = 0, VerticalAlignment = VerticalAlignment.Bottom, RenderTransform = _rise };
         _all.RowDefinitions.Add(new() { Height = GridLength.Auto }); _all.RowDefinitions.Add(new()); _all.RowDefinitions.Add(new() { Height = GridLength.Auto });
         _all.Children.Add(field.At(0)); _all.Children.Add(_scroll.At(1)); _all.Children.Add(foot.At(2)); Content = _all;
-        _box.TextChanged += (_, _) => Type(); _wait.Tick += (_, _) => { _wait.Stop(); Files(); }; _hide.Tick += (_, _) => { _hide.Stop(); if (!IsOpen) { Shown = false; _body.Children.Clear(); _lines.Clear(); } };
+        _box.TextChanged += (_, _) => Type(); _wait.Tick += (_, _) => { _wait.Stop(); Files(); }; _hide.Tick += (_, _) => { _hide.Stop(); if (!IsOpen) { Shown = false; _body.Children.Clear(); _lines.Clear(); _scroll.Content = _home; _scroll.ScrollToTop(); } };
         PreviewKeyDown += Keys; Deactivated += (_, _) => Close(false);
         static Button Tool(string glyph, string name, Action click) { var b = Make.Button(Make.Icon(glyph, 16), name, click); b.Width = b.Height = 40; return b; }
     }
@@ -42,7 +44,7 @@ sealed class StartWindow : GlassWindow
     double PanelH => Math.Min(650, SystemParameters.PrimaryScreenHeight - 110 - _inset);
     protected override Rect Place() => new((SystemParameters.PrimaryScreenWidth - PanelW) / 2 - Side, SystemParameters.PrimaryScreenHeight - 70 - _inset - PanelH - 10, PanelW + Side * 2, PanelH + 10);
     protected override void Ready() { _all.Height = PanelH - 34; Shape(Panel(IsOpen), 24, 0); }
-    Rect Panel(bool open) => open ? new(Side, 10, PanelW, PanelH) : new(Side + 60, 10 + PanelH * .35, PanelW - 120, PanelH * .65);
+    Rect Panel(bool open) => open ? new(Side, 10, PanelW, PanelH) : new(Side + 10, 46, PanelW - 20, PanelH - 36);
 
     // ---- open and close
     /// <param name="click">From the dock: that click already closed an open menu, and must not open it again</param>
@@ -50,15 +52,31 @@ sealed class StartWindow : GlassWindow
     void Open()
     {
         IsOpen = true; _hide.Stop(); _before = Native.GetForegroundWindow(); Native.GetWindowThreadProcessId(_before, out var pid); if (pid == Environment.ProcessId) _before = _app.LastFront; _apps = false; _who.Text = _app.Store.Now.VideoMode || App.Test ? "You" : Native.Who();
-        Shape(Panel(false), 24, 0); Shown = true; OnTop(); Shape(Panel(true), 24, 260); Make.Fade(_all, 1, 170, 60);
-        if (_box.Text.Length > 0) _box.Clear(); else Type(); _scroll.ScrollToTop(); _ = Fresh();
+        if (_app.Store.Now.VideoMode) { _recent.Children.Clear(); _recentIs = "-"; }   // not even for a moment
+        if (_box.Text.Length > 0) _box.Clear(); Type(); _scroll.ScrollToTop(); Shape(Panel(false), 24, 0); Shown = true; OnTop(); _all.UpdateLayout();
+        // first everything is in place, then it moves: work during the movement is what makes it stutter
+        _all.CacheMode = new BitmapCache(Scale) { SnapsToDevicePixels = true };
+        Dispatcher.BeginInvoke(() => { if (!IsOpen) return; Shape(Panel(true), 24, 230); Make.Fade(_all, 1, 130); Rise(18, 0, 230); }, DispatcherPriority.Loaded);
+        _ = Fresh();
         if (App.Quiet) return; Keyboard(true); Activate(); Native.SetForegroundWindow(Handle); _box.Focus();
     }
-    async Task Fresh() { int turn = _turn; await Search.LoadApps(); if (IsOpen && turn == _turn) Type(); }   // an app was added since
+    void Rise(double from, double to, int ms)
+    {
+        var a = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }; a.Completed += (_, _) => { if (IsOpen) _all.CacheMode = null; };
+        _rise.BeginAnimation(TranslateTransform.YProperty, a);
+    }
+    /// <summary>Gets the first page ready while nobody is waiting, so the menu only has to appear.</summary>
+    public void Warm() { if (!IsOpen) { Home(); _ = Recent(); } }
+    /// <summary>After the menu has opened: newer files, and apps that were added since.</summary>
+    async Task Fresh()
+    {
+        await Task.Delay(320); if (!IsOpen) return; await Recent(); var had = Search.All; await Search.LoadApps();
+        if (IsOpen && !ReferenceEquals(had, Search.All)) { _homeIs = ""; if (_box.Text.Trim().Length == 0) Type(); }
+    }
     /// <param name="back">Give the keyboard back to the window that had it before</param>
     public void Close(bool back)
     {
-        if (!IsOpen) return; IsOpen = false; _closed = DateTime.UtcNow; _turn++; _wait.Stop(); Make.Fade(_all, 0, 110); Shape(Panel(false), 24, 170); _hide.Start(); Keyboard(false);
+        if (!IsOpen) return; IsOpen = false; _closed = DateTime.UtcNow; _turn++; _wait.Stop(); _all.CacheMode = new BitmapCache(Scale); Make.Fade(_all, 0, 100); Rise(0, 14, 150); Shape(Panel(false), 24, 150); _hide.Start(); Keyboard(false);
         if (back && !App.Quiet && _before != 0 && Native.IsWindow(_before)) Native.SetForegroundWindow(_before); _app.TidySoon(); _ = Task.Run(Driftdock.Files.Lists.Close);
     }
     void Go(Found f) { if (!IsOpen) return; Close(false); if (!f.IsApp && System.IO.Directory.Exists(f.Target)) _app.OpenFiles(f.Target); else _app.Launch(f.Target); }
@@ -86,29 +104,34 @@ sealed class StartWindow : GlassWindow
     }
     void Results(List<Found> items, bool done)
     {
-        _found = items.Take(11).ToList(); _at = Math.Min(_at, Math.Max(0, _found.Count - 1)); _body.Children.Clear(); _lines.Clear(); Head(_found.Count == 0 && done ? "Nothing found" : "Results", null, null);
+        _scroll.Content = _body; _found = items.Take(11).ToList(); _at = Math.Min(_at, Math.Max(0, _found.Count - 1)); _body.Children.Clear(); _lines.Clear(); Head(_found.Count == 0 && done ? "Nothing found" : "Results", null, null);
         foreach (var f in _found) { var b = SearchTab.Line(f, () => Go(f)); if (f.IsApp) Right(b, f); _lines.Add(b); _body.Children.Add(b); } Mark();
     }
     void Mark() { for (int i = 0; i < _lines.Count; i++) _lines[i].Background = i == _at ? Make.Brush("Hover") : System.Windows.Media.Brushes.Transparent; }
 
-    void Head(string text, string? button, Action? click)
+    void Head(string text, string? button, Action? click, Panel? to = null)
     {
         var g = Make.Columns(Make.Star(), GridLength.Auto); g.Margin = new(8, 4, 0, 6); g.MinHeight = 32; g.Children.Add(Make.Text(text, 13.5, bold: true).At(0, 0));
         if (button is not null) { var b = Make.Button(Make.Text(button, 12.5, "Soft"), button, click!, false); b.Padding = new(12, 7, 12, 7); b.Background = Make.Brush("Field"); g.Children.Add(b.At(0, 1)); }
-        _body.Children.Add(g);
+        (to ?? _body).Children.Add(g);
     }
 
     List<Pin> Pins => _app.Store.Now.StartPins ?? First.Select(n => Search.All.Find(a => a.Name.Equals(n, StringComparison.OrdinalIgnoreCase))).OfType<Found>().Select(a => new Pin(a.Name, a.Target)).ToList();
-    async void Home()
+    /// <summary>Built once, and again only when the pinned apps changed.</summary>
+    void Home()
     {
-        int turn = _turn; _body.Children.Clear(); _lines.Clear(); Head("Pinned", "All apps", () => { _apps = true; _scroll.ScrollToTop(); Type(); if (!App.Quiet) _box.Focus(); });
-        var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 6 }; _body.Children.Add(grid); var icons = new List<(Image, string)>();
-        foreach (var p in Pins.Take(Pinned)) grid.Children.Add(Tile(p, icons));
-        if (grid.Children.Count == 0) _body.Children.Add(Make.Text("Right-click an app and choose Pin to Start", 12.5, "Faint"));
-        int at = _body.Children.Count; Load(icons, turn); bool hide = _app.Store.Now.VideoMode || App.Quiet && App.Test;
-        var recent = hide ? [] : await Search.Recent(6); if (turn != _turn || _body.Children.Count != at) return;
-        Head(hide ? "Recent files are hidden" : recent.Count == 0 ? "No recent files" : "Recent files", null, null);
-        var two = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 }; foreach (var f in recent) two.Children.Add(SearchTab.Line(f, () => Go(f), 170)); _body.Children.Add(two);
+        _lines.Clear(); if (_scroll.Content != _home) _scroll.Content = _home; var pins = Pins.Take(Pinned).ToList(); var now = string.Join("|", pins.Select(p => p.Name + p.Target)); if (now == _homeIs) return; _homeIs = now;
+        _home.Children.Clear(); Head("Pinned", "All apps", () => { _apps = true; _scroll.ScrollToTop(); Type(); if (!App.Quiet) _box.Focus(); }, _home);
+        var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 6 }; _home.Children.Add(grid); var icons = new List<(Image, string)>();
+        foreach (var p in pins) grid.Children.Add(Tile(p, icons));
+        if (pins.Count == 0) _home.Children.Add(Make.Text("Right-click an app and choose Pin to Start", 12.5, "Faint")); _home.Children.Add(_recent); Load(icons, -1);
+    }
+    async Task Recent()
+    {
+        bool hide = _app.Store.Now.VideoMode || App.Quiet && App.Test; var recent = hide ? [] : await Search.Recent(6);
+        var now = hide + string.Join("|", recent.Select(f => f.Target)); if (now == _recentIs) return; _recentIs = now; _recent.Children.Clear();
+        Head(hide ? "Recent files are hidden" : recent.Count == 0 ? "No recent files" : "Recent files", null, null, _recent);
+        var two = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2 }; foreach (var f in recent) two.Children.Add(SearchTab.Line(f, () => Go(f), 170)); _recent.Children.Add(two);
     }
     Button Tile(Pin p, List<(Image, string)> icons)
     {
@@ -118,6 +141,7 @@ sealed class StartWindow : GlassWindow
     }
     void All()
     {
+        _scroll.Content = _body;
         _body.Children.Clear(); _lines.Clear(); Head("All apps", "Back", () => { _apps = false; _scroll.ScrollToTop(); Type(); if (!App.Quiet) _box.Focus(); }); var icons = new List<(Image, string)>();
         foreach (var g in Search.All.GroupBy(a => a.Name.Length > 0 && char.IsLetter(a.Name[0]) ? char.ToUpperInvariant(a.Name[0]).ToString() : "#").OrderBy(g => g.Key, StringComparer.CurrentCulture))
         {
@@ -131,7 +155,7 @@ sealed class StartWindow : GlassWindow
         Load(icons, _turn);
     }
     /// <summary>One after the other, from the top, and no further once something else is shown.</summary>
-    async void Load(List<(Image i, string target)> all, int turn) { foreach (var (i, t) in all) { if (turn != _turn) return; int size = i.Width > 24 ? 64 : 32; i.Source = await Task.Run(() => Icons.Get(t, size)); } }
+    async void Load(List<(Image i, string target)> all, int turn) { foreach (var (i, t) in all) { if (turn >= 0 && turn != _turn) return; int size = i.Width > 24 ? 64 : 32; i.Source = await Task.Run(() => Icons.Get(t, size)); } }
 
     // ---- menus
     void Right(Button b, Found f) => b.MouseRightButtonUp += (_, e) =>
