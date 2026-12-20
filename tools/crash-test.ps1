@@ -17,6 +17,14 @@ function Try-End($name, [scriptblock]$end, $wait = 0) {
   Start-Sleep 1; "{0}: {1} (style {6:X} then {7:X}, was hidden {2}, back after {3:N1} s, room {4} while open, {5} after)" -f $name, $(if ($ok) { "OK" } else { "FAILED" }), $hidden, $w.Elapsed.TotalSeconds, $room, (Area), $style, [T]::Style()
   Get-Process Driftdock, DriftdockGuard -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$repo\*" } | Stop-Process -Force
 }
+# A maximized window has to fill the whole screen and stay still. It is put behind everything and never takes the keyboard.
+Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing 'using System; using System.Windows.Forms; using System.Runtime.InteropServices; public class Back : Form { protected override bool ShowWithoutActivation { get { return true; } } [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int n); [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int hh, uint f); [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r); [DllImport("user32.dll")] static extern bool SystemParametersInfoW(uint a, uint n, ref R r, uint f); public struct R { public int L, T, Rt, B; } public void Big() { WindowState = FormWindowState.Maximized; SetWindowPos(Handle, (IntPtr)1, 0, 0, 0, 0, 0x13); } public string Follow(int ms) { var o = ""; int a = -1, b = -1; var s = System.Diagnostics.Stopwatch.StartNew(); while (s.ElapsedMilliseconds < ms) { Application.DoEvents(); R r, w = new R(); GetWindowRect(Handle, out r); SystemParametersInfoW(0x30, 0, ref w, 0); if (r.B != a || w.B != b) { o += s.ElapsedMilliseconds + "ms window " + r.B + " room " + w.B + "; "; a = r.B; b = w.B; } System.Threading.Thread.Sleep(5); } return o; } }'
+$f = New-Object Back; $f.Text = "Driftdock test"; $f.Show(); $f.Big()
+try {
+  $p = Start-Process $exe -PassThru; $t = $f.Follow(20000); "Maximized window: $t"; $end = ($t.TrimEnd("; ") -split "; ")[-1]
+  if ((($t -split "; ").Count -gt 8) -or $end -notmatch "room $([Windows.Forms.Screen]::PrimaryScreen.Bounds.Height)$") { $fail++; "FAILED: it did not stay still" }
+  Start-Process $exe --quit; "After quitting: " + $f.Follow(5000)
+} finally { $f.Close(); Get-Process Driftdock, DriftdockGuard -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$repo\*" } | Stop-Process -Force }
 try {
   Try-End "Quit normally" { param($p) Start-Process $exe --quit }
   Try-End "Killed" { param($p) Stop-Process -Id $p.Id -Force }

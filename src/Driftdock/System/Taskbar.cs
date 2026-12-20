@@ -14,20 +14,33 @@ static class Taskbar
     const string Mark = "Driftdock.SeeThrough"; const int Layered = 0x80000;
 
     [DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfoW(uint what, uint n, ref Native.RECT r, uint how);
-    /// <summary>The part of the main screen that maximized windows fill.</summary>
-    public static Native.RECT Room { get { var r = new Native.RECT(); SystemParametersInfoW(0x30, 0, ref r, 0); return r; } set => SystemParametersInfoW(0x2F, 0, ref value, 2); }   // 2 = tell the open windows; nothing is saved
-    const string RoomMark = "Driftdock.Room";
+    /// <summary>The part of the main screen that maximized windows fill. Nothing is saved, and nobody is told: when told, Windows puts its own back at once.</summary>
+    static Native.RECT Room { get { var r = new Native.RECT(); SystemParametersInfoW(0x30, 0, ref r, 0); return r; } set => SystemParametersInfoW(0x2F, 0, ref value, 0); }
+    const string RoomMark = "Driftdock.Room"; static int _tries; static long _since;
+
     /// <summary>While the taskbar is hidden, maximized windows may use its strip too. How tall it was is kept on the taskbar itself, for the guard.</summary>
     static void WholeScreen(nint m)
     {
         var r = Room; int h = Native.GetSystemMetrics(1); if (r.Bottom >= h || r.Bottom < h / 2) return;
-        if (!Native.SetPropW(m, RoomMark, h - r.Bottom)) return; r.Bottom = h; Room = r;
+        // Windows takes the strip back now and then. If it keeps doing that, it wins: windows must never jump up and down.
+        if (Environment.TickCount64 - _since > 60_000) { _since = Environment.TickCount64; _tries = 0; }
+        if (++_tries > 6 || !Native.SetPropW(m, RoomMark, h - r.Bottom)) return;
+        var old = r; r.Bottom = h; Room = r; Stretch(old, h);
     }
     static void RoomForTaskbar(nint m)
     {
         var tall = Native.GetPropW(m, RoomMark); if (tall == 0) return; Native.RemovePropW(m, RoomMark);
-        var r = Room; int h = Native.GetSystemMetrics(1); if (r.Bottom == h) { r.Bottom = h - (int)tall; Room = r; }
+        var r = Room; int h = Native.GetSystemMetrics(1); if (r.Bottom != h) { r.Bottom = h; Stretch(r, h - (int)tall); return; }
+        var old = r; r.Bottom = h - (int)tall; Room = r; Stretch(old, r.Bottom);
     }
+    /// <summary>Windows that are maximized already only notice the new room when their size is set.</summary>
+    static void Stretch(Native.RECT old, int bottom) => Native.EnumWindows((w, _) =>
+    {
+        if (!Native.IsWindowVisible(w) || !Native.IsZoomed(w) || Native.IsIconic(w) || !Native.GetWindowRect(w, out var r)) return true;
+        int edge = old.Left - r.Left;   // a maximized window hangs a few dots over every side
+        if (edge is < 0 or > 40 || Math.Abs(r.Right - old.Right - edge) > 2 || Math.Abs(r.Bottom - old.Bottom - edge) > 2) return true;
+        Native.SetWindowPos(w, 0, r.Left, r.Top, r.Width, bottom + edge - r.Top, Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | 0x4000); return true;   // 0x4000: don't wait for a window that hangs
+    }, 0);
 
     public static void Hide()
     {

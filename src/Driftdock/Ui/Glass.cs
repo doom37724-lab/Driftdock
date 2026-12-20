@@ -34,7 +34,7 @@ sealed class Glass : IDisposable
     readonly DesktopWindowTarget _target;
     readonly CompositionRoundedRectangleGeometry _clip, _edgeShape;
     readonly CompositionColorGradientStop _left, _right;
-    readonly ContainerVisual _body;
+    readonly ContainerVisual _body, _root;
     readonly CompositionColorGradientStop _edgeTop, _edgeBottom;
 
     public Glass(nint hwnd)
@@ -70,7 +70,7 @@ sealed class Glass : IDisposable
         stroke.StrokeBrush = g; edge.Shapes.Add(stroke);
 
         root.Children.InsertAtTop(_body); root.Children.InsertAtTop(edge);
-        _target.Root = root;
+        _target.Root = _root = root;
     }
 
     /// <summary>The colour wash over the blur, from the left edge of what you see to the right edge. Changes fade in.</summary>
@@ -108,6 +108,15 @@ sealed class Glass : IDisposable
         var ease = _c.CreateCubicBezierEasingFunction(new(.2f, .9f), new(.25f, 1f));
         void A(string p, Vector2 to) { var a = _c.CreateVector2KeyFrameAnimation(); a.Duration = time; a.InsertKeyFrame(1, to, ease); g.StartAnimation(p, a); }
         A("Offset", at); A("Size", size); A("CornerRadius", r);
+    }
+
+    /// <summary>The whole glass fades in or out while it glides a little way up or down. Windows draws every step itself.</summary>
+    public void Appear(bool on, float way, int ms)
+    {
+        if (ms <= 0) { _root.StopAnimation("Opacity"); _root.StopAnimation("Offset"); _root.Opacity = on ? 1 : 0; _root.Offset = new(0, on ? 0 : way, 0); return; }
+        var ease = _c.CreateCubicBezierEasingFunction(new(.2f, .8f), new(.3f, 1f)); var time = TimeSpan.FromMilliseconds(ms);
+        var o = _c.CreateScalarKeyFrameAnimation(); o.Duration = time; o.InsertKeyFrame(1, on ? 1 : 0, ease); _root.StartAnimation("Opacity", o);
+        var m = _c.CreateVector3KeyFrameAnimation(); m.Duration = time; m.InsertKeyFrame(1, new(0, on ? 0 : way, 0), ease); _root.StartAnimation("Offset", m);
     }
 
     public void Dispose() => _target.Dispose();

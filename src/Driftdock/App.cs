@@ -47,7 +47,7 @@ sealed class App : Application
             return;
         }   // already running: ask that one to open its pill
         var app = new App();
-        var wait = ThreadPool.RegisterWaitForSingleObject(open, (_, _) => app.Dispatcher.BeginInvoke(() => { if (Quiet && app._start is { IsOpen: true } s) { s.Close(false); app.OpenSettings(); } else if (Quiet) app.Pill?.NextPicture(); else app.Pill?.Open(); }), null, -1, false);
+        var wait = ThreadPool.RegisterWaitForSingleObject(open, (_, _) => app.Dispatcher.BeginInvoke(() => { if (Quiet && Environment.GetEnvironmentVariable("DRIFTDOCK_ONLYSTART") == "1") app.ToggleStart(false); else if (Quiet && app._start is { IsOpen: true } s) { s.Close(false); app.OpenSettings(); } else if (Quiet) app.Pill?.NextPicture(); else app.Pill?.Open(); }), null, -1, false);
         var end = ThreadPool.RegisterWaitForSingleObject(quit, (_, _) => app.Dispatcher.BeginInvoke(app.Shutdown), null, -1, true);
         app.Run(); wait.Unregister(null); end.Unregister(null);
     }

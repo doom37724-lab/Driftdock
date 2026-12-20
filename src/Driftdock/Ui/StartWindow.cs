@@ -12,12 +12,12 @@ namespace Driftdock.Ui;
 /// <summary>Driftdock's own Start menu, above the dock: search, pinned apps, recent files, all apps and the power button.</summary>
 sealed class StartWindow : GlassWindow
 {
-    const double PanelW = 680, Side = 20; const int Pinned = 24;
+    const double PanelW = 680, Side = 20; const int Pinned = 24; const double Way = 12;
     /// <summary>Pinned at first, when they are there. Yours take their place as soon as you change anything.</summary>
     static readonly string[] First = ["Settings", "Microsoft Edge", "Microsoft Store", "Xbox", "Calculator", "Notepad", "Paint", "Photos", "Snipping Tool", "Clock", "Camera", "Terminal"];
     readonly App _app; readonly TextBox _box = new() { Tag = "Search apps and files", Padding = new(40, 11, 12, 11), FontSize = 14.5 };
     readonly StackPanel _body = new(), _home = new(), _recent = new(); string _homeIs = "", _recentIs = "-"; readonly TranslateTransform _rise = new(); readonly ScrollViewer _scroll; readonly Grid _all; readonly TextBlock _who = Make.Text("", 13);
-    readonly DispatcherTimer _wait = new() { Interval = TimeSpan.FromMilliseconds(150) }, _hide = new() { Interval = TimeSpan.FromMilliseconds(190) };
+    readonly DispatcherTimer _wait = new() { Interval = TimeSpan.FromMilliseconds(150) }, _hide = new() { Interval = TimeSpan.FromMilliseconds(130) };
     List<Found> _found = []; readonly List<Button> _lines = []; int _at, _turn; bool _apps; nint _before; DateTime _closed; double _inset;
 
     public bool IsOpen { get; private set; }
@@ -33,7 +33,7 @@ sealed class StartWindow : GlassWindow
         var face = new Border { Width = 32, Height = 32, CornerRadius = new(16), Background = Make.Brush("Hover"), Margin = new(8, 0, 10, 0), Child = Make.Icon("\uE77B", 14) }; foot.Children.Add(face.At(0, 0)); foot.Children.Add(_who.At(0, 1));
         foot.Children.Add(Tool("\uE8B7", "Files", () => { Close(false); _app.OpenFiles(""); }).At(0, 2)); foot.Children.Add(Tool("\uE713", "Windows settings", () => { Close(false); _app.Launch("ms-settings:"); }).At(0, 3));
         Button power = null!; power = Tool("\uE7E8", "Power", () => Power(power)); foot.Children.Add(power.At(0, 4));
-        _all = new() { Margin = new(Side + 22, 20, Side + 22, 14), Opacity = 0, VerticalAlignment = VerticalAlignment.Bottom, RenderTransform = _rise };
+        _all = new() { Margin = new(Side + 22, 20, Side + 22, 14 + Way), Opacity = 0, VerticalAlignment = VerticalAlignment.Bottom, RenderTransform = _rise };
         _all.RowDefinitions.Add(new() { Height = GridLength.Auto }); _all.RowDefinitions.Add(new()); _all.RowDefinitions.Add(new() { Height = GridLength.Auto });
         _all.Children.Add(field.At(0)); _all.Children.Add(_scroll.At(1)); _all.Children.Add(foot.At(2)); Content = _all;
         _box.TextChanged += (_, _) => Type(); _wait.Tick += (_, _) => { _wait.Stop(); Files(); }; _hide.Tick += (_, _) => { _hide.Stop(); if (!IsOpen) { Shown = false; _body.Children.Clear(); _lines.Clear(); _scroll.Content = _home; _scroll.ScrollToTop(); } };
@@ -42,9 +42,8 @@ sealed class StartWindow : GlassWindow
     }
 
     double PanelH => Math.Min(650, SystemParameters.PrimaryScreenHeight - 110 - _inset);
-    protected override Rect Place() => new((SystemParameters.PrimaryScreenWidth - PanelW) / 2 - Side, SystemParameters.PrimaryScreenHeight - 70 - _inset - PanelH - 10, PanelW + Side * 2, PanelH + 10);
-    protected override void Ready() { _all.Height = PanelH - 34; Shape(Panel(IsOpen), 24, 0); }
-    Rect Panel(bool open) => open ? new(Side, 10, PanelW, PanelH) : new(Side + 10, 46, PanelW - 20, PanelH - 36);
+    protected override Rect Place() => new((SystemParameters.PrimaryScreenWidth - PanelW) / 2 - Side, SystemParameters.PrimaryScreenHeight - 70 - _inset - PanelH - 10, PanelW + Side * 2, PanelH + 10 + Way);
+    protected override void Ready() { _all.Height = PanelH - 34; Shape(new(Side, 10, PanelW, PanelH), 24, 0); Appear(IsOpen, Way, 0); }
 
     // ---- open and close
     /// <param name="click">From the dock: that click already closed an open menu, and must not open it again</param>
@@ -53,16 +52,16 @@ sealed class StartWindow : GlassWindow
     {
         IsOpen = true; _hide.Stop(); _before = Native.GetForegroundWindow(); Native.GetWindowThreadProcessId(_before, out var pid); if (pid == Environment.ProcessId) _before = _app.LastFront; _apps = false; _who.Text = _app.Store.Now.VideoMode || App.Test ? "You" : Native.Who();
         if (_app.Store.Now.VideoMode) { _recent.Children.Clear(); _recentIs = "-"; }   // not even for a moment
-        if (_box.Text.Length > 0) _box.Clear(); Type(); _scroll.ScrollToTop(); Shape(Panel(false), 24, 0); Shown = true; OnTop(); _all.UpdateLayout();
+        if (_box.Text.Length > 0) _box.Clear(); Type(); _scroll.ScrollToTop(); Shown = true; OnTop(); _all.UpdateLayout();
         // first everything is in place, then it moves: work during the movement is what makes it stutter
         _all.CacheMode = new BitmapCache(Scale) { SnapsToDevicePixels = true };
-        Dispatcher.BeginInvoke(() => { if (!IsOpen) return; Shape(Panel(true), 24, 230); Make.Fade(_all, 1, 130); Rise(18, 0, 230); }, DispatcherPriority.Loaded);
+        Dispatcher.BeginInvoke(() => { if (!IsOpen) return; Appear(true, Way, 190); Make.Fade(_all, 1, 150); Rise(0, 190); }, DispatcherPriority.Loaded);
         _ = Fresh();
         if (App.Quiet) return; Keyboard(true); Activate(); Native.SetForegroundWindow(Handle); _box.Focus();
     }
-    void Rise(double from, double to, int ms)
+    void Rise(double to, int ms)
     {
-        var a = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }; a.Completed += (_, _) => { if (IsOpen) _all.CacheMode = null; };
+        var a = new DoubleAnimation(to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }; a.Completed += (_, _) => { if (IsOpen) _all.CacheMode = null; };
         _rise.BeginAnimation(TranslateTransform.YProperty, a);
     }
     /// <summary>Gets the first page ready while nobody is waiting, so the menu only has to appear.</summary>
@@ -76,7 +75,7 @@ sealed class StartWindow : GlassWindow
     /// <param name="back">Give the keyboard back to the window that had it before</param>
     public void Close(bool back)
     {
-        if (!IsOpen) return; IsOpen = false; _closed = DateTime.UtcNow; _turn++; _wait.Stop(); _all.CacheMode = new BitmapCache(Scale); Make.Fade(_all, 0, 100); Rise(0, 14, 150); Shape(Panel(false), 24, 150); _hide.Start(); Keyboard(false);
+        if (!IsOpen) return; IsOpen = false; _closed = DateTime.UtcNow; _turn++; _wait.Stop(); _all.CacheMode = new BitmapCache(Scale); Make.Fade(_all, 0, 90); Rise(Way, 110); Appear(false, Way, 110); _hide.Start(); Keyboard(false);
         if (back && !App.Quiet && _before != 0 && Native.IsWindow(_before)) Native.SetForegroundWindow(_before); _app.TidySoon(); _ = Task.Run(Driftdock.Files.Lists.Close);
     }
     void Go(Found f) { if (!IsOpen) return; Close(false); if (!f.IsApp && System.IO.Directory.Exists(f.Target)) _app.OpenFiles(f.Target); else _app.Launch(f.Target); }

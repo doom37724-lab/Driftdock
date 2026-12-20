@@ -64,6 +64,9 @@ abstract class GlassWindow : Window
         Native.SetWindowPos(_back.Handle, 0, (int)Math.Round(p.X * Scale), (int)Math.Round(p.Y * Scale), (int)Math.Round(p.Width * Scale), (int)Math.Round(p.Height * Scale), Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
     }
 
+    /// <summary>Fades and glides the glass as one piece. The content does the same by itself.</summary>
+    protected void Appear(bool on, double way, int ms) => _glass?.Appear(on, (float)(way * Scale), ms);
+
     /// <summary>Moves the visible shape. Windows animates it; we only say where it ends.</summary>
     protected void Shape(Rect r, double radius, int ms)
     {
