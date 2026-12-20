@@ -74,7 +74,8 @@ Check "closed pill shows no leftovers of the panel" ($null -eq (Named $pillUi "Q
 Press $dockUi "Start"; Check "Start opens" (Until { [W]::Find($p.Id, "Driftdock Start") -ne 0 }); Start-Sleep 1; $st = [W]::Find($p.Id, "Driftdock Start"); $stUi = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$st)
 Check "Start has pinned apps" (Until { $null -ne (Named $stUi "Notepad") }); if ($Out) { [W]::Shot($st, "$Out\t-start.png") }
 Press $stUi "All apps"; Check "all apps are listed" (Until { $null -ne (Named $stUi "Back") -and $null -ne (Named $stUi "Character Map") }); Press $stUi "Back"; Start-Sleep -Milliseconds 400
-Put $stUi "Search in Start" "holiday budget"; Check "Start finds files" (Until { $null -ne (Named $stUi "Holiday budget 2026.txt") }); Key $st 0x1B; Start-Sleep -Milliseconds 400; Key $st 0x1B; Check "Esc closes Start" (Until { -not [W]::IsWindowVisible($st) })
+foreach ($c in "holiday budget".ToCharArray()) { [void][W]::PostMessage([IntPtr]$st, 0x102, [int]$c, 1) }   # real letters, one by one
+Check "Start finds files" (Until { $null -ne (Named $stUi "Holiday budget 2026.txt") }); Key $st 0x1B; Start-Sleep -Milliseconds 400; Key $st 0x1B; Check "Esc closes Start" (Until { -not [W]::IsWindowVisible($st) })
 Press $dockUi "Start"; Check "Start opens again" (Until { [W]::IsWindowVisible($st) }); Start-Sleep -Milliseconds 500; [void][W]::PostMessage([IntPtr]$st, 6, 1, 0); Start-Sleep -Milliseconds 300; [void][W]::PostMessage([IntPtr]$st, 6, 0, 0)   # an invisible desktop has no window in front, so the message Windows sends is sent here
 Check "Start closes when it loses the keyboard" (Until { -not [W]::IsWindowVisible($st) })
 

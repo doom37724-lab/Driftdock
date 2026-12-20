@@ -70,6 +70,7 @@ sealed partial class FilesWindow : Window
             _h = new WindowInteropHelper(this).Handle; HwndSource.FromHwnd(_h).CompositionTarget.BackgroundColor = Colors.Transparent;
             Native.SetWindowLongW(_h, Native.GWL_STYLE, Native.GetWindowLongW(_h, Native.GWL_STYLE) & ~0x80000);   // Windows would draw its own three buttons under ours
             int on = 1; Native.DwmSetWindowAttribute(_h, 20, ref on, 4);
+            int none = unchecked((int)0xFFFFFFFE); Native.DwmSetWindowAttribute(_h, 35, ref none, 4);   // "colour on title bars" in Windows would paint a strip behind our top row
             int acrylic = 3; Native.DwmSetWindowAttribute(_h, 38, ref acrylic, 4);   // Windows' own blurred glass, for a normal window
         };
         // a maximized window hangs a little over the edge of the screen

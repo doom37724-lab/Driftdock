@@ -31,7 +31,7 @@ sealed class PillWindow : GlassWindow
         _app = app; Title = "Driftdock"; _tabs = [new MusicTab(app), new SearchTab(app), new FilesTab(app), new NotesTab(app), new ControlsTab(app)];
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(6, 0, 14, 0) };
         _video.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Accent"); _cover.Margin = new(0, 0, 9, 0); _title.MaxWidth = 250;
-        row.Children.Add(_cover); row.Children.Add(_video); row.Children.Add(_title); _small.Children.Add(row);
+        row.Children.Add(_cover); row.Children.Add(_video); row.Children.Add(_title); _small.Children.Add(row); row.SizeChanged += (_, _) => { if (_look == Look.Small) Show(Look.Small, 220); };   // always as wide as its words
         _small.MouseLeftButtonUp += (_, _) => Open();
         System.Windows.Automation.AutomationProperties.SetName(_small, "Open Driftdock");
 
@@ -82,7 +82,7 @@ sealed class PillWindow : GlassWindow
         if (l == Look.Open) { w = PanelW; h = _tabs[_tab].Height; r = 26; }
         else if (l == Look.Note) { w = 400; h = 62; r = 24; }
         else if (l == Look.Tucked) { w = 120; h = 6; r = 3; y = 0; }
-        else { _small.Measure(new(W, 100)); w = Math.Max(76, _small.DesiredSize.Width) + (_over ? 10 : 0); h = 34 + (_over ? 2 : 0); r = 18; }
+        else { _small.Visibility = Visibility.Visible; _small.Measure(new(W, 100)); w = Math.Max(76, _small.DesiredSize.Width) + (_over ? 10 : 0); h = 34 + (_over ? 2 : 0); r = 18; }
         Shape(new((W - w) / 2, y, w, h), r, ms);
         if (!from && ms > 0) return;
         Part(_small, l == Look.Small); Part(_note, l == Look.Note); Part(_open, l == Look.Open);

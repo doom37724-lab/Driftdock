@@ -10,6 +10,7 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <StartupHookSupport>false</StartupHookSupport>
+    <PublishReadyToRun>true</PublishReadyToRun>   <!-- prepared ahead, so the first click is as quick as the tenth -->
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <Company>Driftdock</Company>
   </PropertyGroup>

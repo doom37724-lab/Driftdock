@@ -23,7 +23,7 @@ sealed class App : Application
 
     public Store Store { get; } = new(); public Clips Clips { get; } = new(); public Media Media { get; } public Updates Updates { get; } = new(); public Links Links { get; } = new();
     public PillWindow Pill { get; private set; } = null!; public Release? NewVersion { get; private set; }
-    DockWindow? _dock; AppBar? _bar; SettingsWindow? _settings; readonly Files.Keeper _keeper = new(); Front _front; int _seconds; Process? _guard; DateTime _guardTried;
+    DockWindow? _dock; nint _dockH; SettingsWindow? _settings; readonly Files.Keeper _keeper = new(); Front _front; int _seconds; Process? _guard; DateTime _guardTried;
     readonly DispatcherTimer _tick = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) }, _soon = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(120) };
     Native.WinEventProc? _onEvent; readonly List<nint> _hooks = []; nint _hwnd; uint _taskbarMade; int _minute = -1; DateTime _coloursAt, _peekUntil; bool _peek, _reading; Scheme _scheme = Scheme.Neutral;
 
@@ -75,7 +75,7 @@ sealed class App : Application
             else if (Native.GetWindow(h, 4) == 0) Soon();
         };
         foreach (var (a, b) in new (uint, uint)[] { (3, 3), (0x16, 0x17), (0x8001, 0x8003), (0x8017, 0x8018) }) _hooks.Add(Native.SetWinEventHook(a, b, 0, _onEvent, 0, 0, 2));
-        _tidy.Tick += (_, _) => { _tidy.Stop(); if (!Pill.IsOpen) GC.Collect(2, GCCollectionMode.Aggressive, true, true); };
+        _tidy.Tick += (_, _) => { _tidy.Stop(); if (!Pill.IsOpen && _start is not { IsOpen: true }) GC.Collect(2, GCCollectionMode.Aggressive, true, true); };
         _soon.Tick += (_, _) => { _soon.Stop(); ReadApps(); }; _tick.Tick += (_, _) => Second(); _tick.Start();
         SystemEvents.UserPreferenceChanged += Preference;
     }
@@ -86,19 +86,19 @@ sealed class App : Application
     {
         _tick.Stop(); SystemEvents.UserPreferenceChanged -= Preference;
         foreach (var h in _hooks) Native.UnhookWinEvent(h);
-        _bar?.Free(); if (!Quiet) Taskbar.Show();   // and the guard does it again
+        if (!Quiet) Taskbar.Show();   // and the guard does it again
         WinKey.On = false; _keeper.Dispose();
         base.OnExit(e);
     }
 
     StartWindow? _start;
+    void MakeStart() { if (_start is not null) return; _start = new(this, _dock?.Lift ?? 0); _start.Show(); _start.Colours(_scheme); _start.Shown = false; _start.Warm(); }
     /// <summary>Opens or closes the Start menu: Driftdock's own, or the one of Windows when that is chosen in Settings.</summary>
     public void ToggleStart(bool click)
     {
         if (!Store.Now.OwnStart) { Native.Press(0x5B); return; }
         if (_front == Front.FullScreen && _start is not { IsOpen: true }) return;
-        if (_start is null) { _start = new(this, (_dock?.Lift ?? 0)); _start.Show(); _start.Colours(_scheme); _start.Shown = false; }
-        _start.Inset = _dock?.Lift ?? 0; _start.Toggle(click);
+        MakeStart(); _start!.Inset = _dock?.Lift ?? 0; _start.Toggle(click);
     }
 
     /// <summary>Puts the settings to work.</summary>
@@ -108,19 +108,17 @@ sealed class App : Application
         if (s.DockOn && _dock is null)
         {
             _dock = new(this); _dock.Show(); _dock.Colours(_scheme);
-            var h = new WindowInteropHelper(_dock).Handle; if (!Quiet) _bar = new(h);
-            HwndSource.FromHwnd(h).AddHook((nint _, int m, nint w, nint _, ref bool _) => { if (m == AppBar.Message && w == 1) Dispatcher.BeginInvoke(Strip); return 0; });
+            _dockH = new WindowInteropHelper(_dock).Handle;
             Soon();
         }
-        else if (!s.DockOn && _dock is not null) { _bar?.Free(); _bar = null; _dock.Close(); _dock = null; }
+        else if (!s.DockOn && _dock is not null) { _dock.Close(); _dock = null; }
         Strip(); if (_scheme == default || (s.Colours, s.ColourLeft, s.ColourRight) != _coloursUsed) Colours(); Look();
     }
     (Look, string, string) _coloursUsed;
     bool HideBar => Store.Now is { DockOn: true, HideTaskbar: true } && !Quiet;
     void Strip()
     {
-        if (_dock is null || _bar is null) return;
-        _dock.Inset = HideBar ? 0 : _bar.TaskbarHeight; _bar.Keep(_dock.Strip, !HideBar);
+        if (_dock is not null && !Quiet) _dock.Inset = HideBar ? 0 : AppBar.TaskbarHeight(_dockH);
     }
 
     nint Message(nint h, int msg, nint w, nint l, ref bool handled)
@@ -128,7 +126,8 @@ sealed class App : Application
         if (msg == 0x31D) Clips.Copied();
         else if (msg == 0x312 && w == 2) ToggleStart(false);
         else if (msg == 0x312) Pill.Toggle();
-        else if (msg == _taskbarMade) { Look(); if (_bar is not null) { _bar.Free(); Strip(); } }   // Explorer restarted
+        else if (msg == _taskbarMade) { Look(); Strip(); }   // Explorer restarted
+        else if (msg == 0x1A && w == 0x2F) Dispatcher.BeginInvoke(Strip);   // the taskbar became taller, or started to hide itself
         return 0;
     }
 
@@ -174,9 +173,9 @@ sealed class App : Application
         if (!Quiet && !Test) WinKey.On = show && Native.Class(front) != "Windows.UI.Core.CoreWindow" && Store.Now is { OwnStart: true, DockOn: true };
         bool back = show && !Pill.Shown;
         Pill.Shown = show; Pill.Tuck(f == Front.Maximized && Store.Now.TuckOverMaximized);
-        if (_dock is not null) _dock.Shown = show && !_peek;
+        if (_dock is not null) { _dock.Shown = show && !_peek; _dock.Tuck(f == Front.Maximized && Store.Now.DockTuck); }
         if (back) Soon();
-        if (_peek || !HideBar) { if (!Quiet) Taskbar.Show(); }
+        if (_peek || !HideBar) { if (!Quiet) Taskbar.Show(_peek && HideBar); }
         else if (Guarded()) Taskbar.Hide();
         else Taskbar.Show();
     }
@@ -201,7 +200,7 @@ sealed class App : Application
             Native.GetCursorPos(out var p);   // stay while the mouse is down there or one of its menus is open
             if (p.Y < Native.GetSystemMetrics(1) - 420 || Native.Class(Native.GetForegroundWindow()) is not ("Shell_TrayWnd" or "TopLevelWindowForOverflowXamlIsland" or "XamlExplorerHostIslandWindow") && p.Y < Native.GetSystemMetrics(1) - 60) _peek = false;
         }
-        Look(); if (++_seconds % 3 == 0) KeepList();
+        Look(); if (++_seconds % 3 == 0) KeepList(); if (_seconds is 6 or 20 && Store.Now is { OwnStart: true, DockOn: true }) { MakeStart(); _start!.Warm(); }   // ready before it is first needed
         var n = DateTime.Now;
         // the colours are read again every minute: live wallpapers change without telling anyone
         if (n.Minute != _minute) { _minute = n.Minute; Pill.Words(); _dock?.Minute(); if (Pill.Shown && DateTime.UtcNow - _coloursAt > TimeSpan.FromSeconds(50)) Colours(); DailyCheck(); }

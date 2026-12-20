@@ -9,7 +9,7 @@ public static class Busy {
   public struct R { public int L, T, Rt, B; }
   public static bool FullScreen() { SetProcessDPIAware(); var h = GetForegroundWindow(); if (h == IntPtr.Zero || h == GetShellWindow()) return false;
     var c = new System.Text.StringBuilder(64); GetClassName(h, c, 64); if (c.ToString() == "WorkerW" || c.ToString() == "Progman") return false;
-    R r; GetWindowRect(h, out r); return r.L <= 0 && r.T <= 0 && r.Rt >= GetSystemMetrics(0) && r.B >= GetSystemMetrics(1) && (GetWindowLong(h, -16) & 0xC00000) != 0xC00000; }
+    R r; GetWindowRect(h, out r); return r.L <= 0 && r.T <= 0 && r.Rt >= GetSystemMetrics(0) && r.B >= GetSystemMetrics(1) && (GetWindowLong(h, -16) & 0xC00000) != 0xC00000 && (GetWindowLong(h, -16) & 0x40000) == 0; }
 }
 '@
 [Busy]::FullScreen()

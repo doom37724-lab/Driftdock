@@ -13,6 +13,8 @@ public sealed record Settings
 {
     public bool DockOn { get; init; } = true;
     public bool HideTaskbar { get; init; } = true;
+    /// <summary>The dock slides away over a maximized window, and comes back at the bottom edge.</summary>
+    public bool DockTuck { get; init; }
     public bool TuckOverMaximized { get; init; } = true;
     public Look Colours { get; init; }
     /// <summary>The owner's own gradient, like "#F05C62".</summary>

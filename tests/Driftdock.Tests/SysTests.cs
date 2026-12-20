@@ -98,6 +98,7 @@ public class FullScreenTests
     [Fact] public void MaximizedBrowser() => Assert.Equal(Front.Maximized, FullScreen.Judge(R(-8, -8, 2568, 1400), S, W, true, true));
     [Fact] public void MaximizedWithHiddenTaskbar() => Assert.Equal(Front.Maximized, FullScreen.Judge(R(-8, -8, 2568, 1448), S, S, true, true));
     [Fact] public void FullScreenVideo() => Assert.Equal(Front.FullScreen, FullScreen.Judge(S, S, W, true, false));
+    [Fact] public void MaximizedOverTheWholeScreen() => Assert.Equal(Front.Maximized, FullScreen.Judge(S, S, S, true, true));
     [Fact] public void Window() => Assert.Equal(Front.Normal, FullScreen.Judge(R(100, 100, 900, 700), S, W, false, true));
 }
 

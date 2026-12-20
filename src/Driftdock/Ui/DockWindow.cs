@@ -40,6 +40,8 @@ sealed class DockWindow : GlassWindow
         ((FrameworkElement)_bar.Children[0]).Margin = new(6, 0, 0, 0);
         Content = _bar; _bar.SizeChanged += (_, _) => Fit(_first ? 0 : 240);
         SourceInitialized += (_, _) => Minute();
+        MouseEnter += (_, _) => { _leave.Stop(); if (_over) return; _over = true; if (_tuck) Fit(220); }; MouseLeave += (_, _) => _leave.Start();
+        _leave.Tick += (_, _) => { _leave.Stop(); _over = IsMouseOver; if (_tuck) Fit(260); };
     }
 
     Button Tool(string glyph, string name, Action click, double size, double width = 42) { var b = Make.Button(Make.Icon(glyph, size), name, click); b.Width = width; b.Height = 42; return b; }
@@ -70,8 +72,9 @@ sealed class DockWindow : GlassWindow
         }
     }
     static Border Line() => new() { Width = 1, Height = 22, Background = Make.Brush("Hover"), Margin = new(7, 0, 5, 0) };
-    /// <summary>How much of the bottom of the screen the dock needs, in real pixels.</summary>
-    public int Strip => (int)Math.Ceiling((BarH + Gap * 2) * Scale);
+    bool _tuck, _over, _away; readonly DispatcherTimer _leave = new() { Interval = TimeSpan.FromMilliseconds(600) };
+    /// <summary>Leaves only a thin line at the bottom edge until the mouse gets there.</summary>
+    public void Tuck(bool on) { if (_tuck == on) return; _tuck = on; Fit(260); }
 
     int _inset;
     /// <summary>Real pixels to stay above the bottom: the taskbar's height when it is kept.</summary>
@@ -81,7 +84,12 @@ sealed class DockWindow : GlassWindow
     protected override bool ActiveOnClick => true;
     protected override Rect Place() => new(0, SystemParameters.PrimaryScreenHeight - WinH - _inset / Scale, SystemParameters.PrimaryScreenWidth, WinH);
     protected override void Ready() { UpdateLayout(); Fit(0); _first = false; }
-    void Fit(int ms) { if (_bar.ActualWidth > 0) Shape(new((SystemParameters.PrimaryScreenWidth - _bar.ActualWidth) / 2, WinH - Gap - BarH, _bar.ActualWidth, BarH), 17, ms); }
+    void Fit(int ms)
+    {
+        bool away = _tuck && !_over; if (away != _away) { _away = away; _bar.IsHitTestVisible = !away; Make.Fade(_bar, away ? 0 : 1, 140); }
+        if (away) { Shape(new((SystemParameters.PrimaryScreenWidth - 120) / 2, WinH - 6, 120, 6), 3, ms); return; }
+        if (_bar.ActualWidth > 0) Shape(new((SystemParameters.PrimaryScreenWidth - _bar.ActualWidth) / 2, WinH - Gap - BarH, _bar.ActualWidth, BarH), 17, ms);
+    }
 
     public void Minute()
     {

@@ -53,7 +53,7 @@
     <Setter Property="FontSize" Value="13.5" />
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
       <Border x:Name="b" CornerRadius="10" Background="{StaticResource Field}" BorderThickness="1" BorderBrush="#12FFFFFF">
-        <Grid><TextBlock x:Name="p" Text="{TemplateBinding Tag}" Margin="{TemplateBinding Padding}" Foreground="{StaticResource Faint}" IsHitTestVisible="False" Visibility="Collapsed" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+        <Grid><TextBlock x:Name="p" Text="{TemplateBinding Tag}" Margin="{TemplateBinding Padding}" Foreground="{StaticResource Faint}" IsHitTestVisible="False" Visibility="Collapsed" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"><TextBlock.RenderTransform><TranslateTransform X="5" /></TextBlock.RenderTransform></TextBlock>
           <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" /></Grid></Border>
       <ControlTemplate.Triggers>
         <Trigger Property="Text" Value=""><Setter TargetName="p" Property="Visibility" Value="Visible" /></Trigger>
