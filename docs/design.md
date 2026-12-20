@@ -54,3 +54,6 @@ Lyrics, unread badges, several screens, Windows 10.
 - **Sizes:** the remembered size shows at once, then the visible folders are counted again in the background.
 - **Previews:** pictures, video, music, text and PDF, with Windows' own parts. A file is only read, never changed or run.
 - **Tests** use made-up files in a temporary folder only.
+
+### Start menu (added during 0.3)
+Its own glass window above the dock, 680 wide: search, up to 24 pinned apps, 6 recent files, all apps by letter, name, files, settings and power. Windows' pinned apps can't be read dependably, so it begins with common apps and the owner's own pins take over. The Windows key alone opens it: a keyboard hook on its own thread notices the key, sends an unused key so Windows' own Start stays closed, and never holds anything back. The hook is removed while something is full screen. Restart and shut down are never forced, so unsaved work can still stop them.

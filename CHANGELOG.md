@@ -2,6 +2,20 @@
 
 Every version on GitHub is listed here, newest first. Downloads are on the [Releases page](https://github.com/doom37724-lab/Driftdock/releases).
 
+## 0.3.0
+
+### Added
+- **A file window:** instant search over your drives, folder sizes with the biggest first, two folders side by side, tabs, big previews with the Space key, and undo. File Explorer stays your default.
+- **Files in the pill:** your newest downloads and other files, ready to open or drag.
+- **Driftdock's own Start menu:** search, pinned apps, recent files, all apps and the power button, from the dock or the Windows key. Settings has a switch to go back to the one of Windows.
+- **Bluetooth and Wi-Fi switches** in Quick controls, and a button on the dock that opens them.
+
+### Better
+- Search in the pill uses the new instant list when it's ready.
+
+### Fixed
+- Opening and closing search quickly could cause an error while reading recent files.
+
 ## 0.2.0
 
 ### Added

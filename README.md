@@ -8,14 +8,15 @@
 ![The open pill with the music tab](docs/screenshots/music.png)
 
 ## The pill
-It shows the song that's playing, or the time. Click it, or press **Ctrl + Alt + Space**, and it opens into four tabs:
+It shows the song that's playing, or the time. Click it, or press **Ctrl + Alt + Space**, and it opens into five tabs:
 
 | | |
 |---|---|
 | **Music** | Cover, title, play, pause and skip, volume, and a wavy line that shows how far the song is. Works with Spotify and any other player Windows knows about. |
 | **Search** | Type to find and open apps and files. Your recent files are there before you type. |
+| **Files** | The newest things in Downloads, Desktop, Documents and Videos. Click to open, or drag them out. |
 | **Clipboard and reminders** | The last 25 things you copied, one click to copy again. Type reminders in plain words: *pizza in 12 min*, *call mum at 6pm*. |
-| **Quick controls** | Volume, microphone, speakers, screenshot, lock, sleep and video mode. |
+| **Quick controls** | Bluetooth, Wi-Fi, volume, microphone, speakers, screenshot, lock, sleep and video mode. |
 
 ![Clipboard and reminders](docs/screenshots/notes.png)
 
@@ -26,12 +27,23 @@ Your pinned and open apps. Click to open, switch or minimize, middle-click for a
 
 **Your taskbar always comes back.** A tiny separate helper waits in the background and shows it again if Driftdock closes or crashes. There's also **Bring back my taskbar** in the Start menu.
 
+## Start
+Driftdock has its own Start menu, in the same glass: search, your pinned apps, recent files, all apps, and the power button. It opens from the dock and with the Windows key. Right-click an app to pin it. You can go back to Windows' own Start menu in Settings.
+
+## Files
+A file window of its own, next to File Explorer (which stays your default):
+- **Instant search** over the drives inside your PC.
+- **Folder sizes**, biggest first, so you see what fills your disk.
+- **Two folders side by side**, tabs, and dragging between them.
+- **Big previews** with the Space key: pictures, video, sound, PDF and text.
+- **Undo** for moving, renaming and deleting. Deleted files go to the Recycle Bin.
+
 ## Good manners
 - **Your colours.** The glass matches your wallpaper, live ones like Wallpaper Engine too. Or pick your own gradient in Settings.
 - **Out of the way.** Both bars leave when a game or video is full screen. Over a maximized window the pill shrinks to a thin line.
 - **Video mode** hides your clipboard, files, reminders and window names while you record.
 - **Light.** At rest it used about 0.01% of the processor on the PC it was made on (a 16-core Ryzen 9 5950X) and about 90 MB of memory.
-- **Private.** Nothing is sent online, except a question to GitHub for the newest version when you press Check now or switch on the daily check. The clipboard list is never saved, and skips what password managers mark as private.
+- **Private.** The list for instant search holds the names, sizes and places of your files. It stays on your PC, takes roughly 80 MB per million files, and is deleted when you switch it off. For the Windows key, Driftdock only checks whether a pressed key is that key; what you type is not kept. Nothing is sent online, except a question to GitHub for the newest version when you press Check now or switch on the daily check. The clipboard list is never saved, and skips what password managers mark as private.
 
 ![Your own gradient](docs/screenshots/own-colours.png)
 
@@ -44,6 +56,8 @@ Your pinned and open apps. Click to open, switch or minimize, middle-click for a
 **Check the download (optional):** the release also has a `.sha256.txt` file. In the folder with your download, run `Get-FileHash .\Driftdock-Setup-x.y.z.exe` in PowerShell and compare.
 
 ## Good to know
+- The list for instant search is made again about once a day. That took under two minutes for 2.9 million files on the PC it was made on. It waits while something is full screen or the PC runs on battery.
+- Very big folders show the size from that list, so it can be up to a day old.
 - It uses your main screen only.
 - It can't show unread counts on icons: Windows gives other apps no dependable way to read them.
 - Tested on one Windows 11 PC so far. Laptops and other screen scales have not been tried.
