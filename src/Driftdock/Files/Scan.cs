@@ -51,7 +51,7 @@ static class Scan
                     if (!link || !IsLink(p)) todo.Push((p, me));   // following links would count things twice, or go round in circles
                 }
             }
-            catch (Exception ex) when (f.rec != 0 && ex is IOException or UnauthorizedAccessException) { }   // gone or locked meanwhile
+            catch (Exception ex) when (f.rec != 0 && ex is (IOException or UnauthorizedAccessException)) { }   // gone or locked meanwhile
             count[fi] = size.Count - first[fi];
         }
         int n = size.Count; var total = new int[first.Count]; at.Add(names.Count);
@@ -64,7 +64,7 @@ static class Scan
         {
             var head = new byte[Index.Head]; var w = new BinaryWriter(new MemoryStream(head));
             w.Write(Magic); w.Write(n); w.Write(first.Count); w.Write(names.Count); w.Write(started); w.Write(root);
-            s.Write(head); Put(size); Put(parent); Put(at); Put(folder); Put(first); Put(count); s.Write(MemoryMarshal.AsBytes<int>(total)); Put(names); Put(noise);
+            s.Write(head); Put(size); Put(parent); Put(at); Put(folder); Put(first); Put(count); s.Write(MemoryMarshal.AsBytes<int>(total)); Put(names); Put(noise); s.Flush(true);   // safely on the disk before it gets its real name
             void Put<T>(List<T> l) where T : unmanaged { var all = CollectionsMarshal.AsSpan(l); for (int i = 0; i < all.Length; i += 1 << 20) s.Write(MemoryMarshal.AsBytes(all[i..Math.Min(all.Length, i + (1 << 20))])); }
         }
         File.Move(file + ".part", file, true);

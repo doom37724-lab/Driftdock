@@ -25,41 +25,42 @@ $scan = Start-Process "$repo\publish\Driftdock\Driftdock.exe" "--scan `"$dir`" `
 $t0 = Get-Date; $p = Start-Process "$repo\publish\Driftdock\DriftdockFiles.exe" "`"$dir\Videos`"" -PassThru
 for ($i = 0; $i -lt 100 -and [W]::Find($p.Id, "Driftdock Files") -eq 0; $i++) { Start-Sleep -Milliseconds 50 }; Say ("        window after {0:N1} s" -f ((Get-Date) - $t0).TotalSeconds)
 $h = [W]::Find($p.Id, "Driftdock Files"); Check "window opens" ($h -ne 0); Start-Sleep 2; [void][W]::SetForegroundWindow($h); $ui = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$h)
-$A = [Windows.Automation.AutomationElement]; $T = [Windows.Automation.ControlType]
+$A = [Windows.Automation.AutomationElement]; $Ct = [Windows.Automation.ControlType]
 function Named($name, $type, $root = $ui) { $c = New-Object Windows.Automation.PropertyCondition($A::NameProperty, $name); if ($type) { $c = New-Object Windows.Automation.AndCondition($c, (New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty, $type))) }; $root.FindFirst("Descendants", $c) }
-function Panes { @($ui.FindAll("Descendants", (New-Object Windows.Automation.PropertyCondition($A::NameProperty, "Files"))) | Where-Object { $_.Current.ControlType -eq $T::List -and $_.Current.BoundingRectangle.Width -gt 0 }) }
+function Panes { @($ui.FindAll("Descendants", (New-Object Windows.Automation.PropertyCondition($A::NameProperty, "Files"))) | Where-Object { $_.Current.ControlType -eq $Ct::List -and $_.Current.BoundingRectangle.Width -gt 0 }) }
 function Names($pane) { @($pane.FindAll("Children", [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -join "|" }
-function Press($name) { $b = Named $name $T::Button; if (-not $b) { Check "button '$name' exists" $false; return }; $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
-function Pick($name, [switch]$Add) { $i = Named $name $T::ListItem; if (-not $i) { Check "line '$name' exists" $false; return }; $s = $i.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern); if ($Add) { $s.AddToSelection() } else { $s.Select() }; $i.SetFocus(); Start-Sleep -Milliseconds 200 }
+function Left { $x = @(Panes); if ($x.Count) { Names $x[0] } }
+function Press($name) { $b = Named $name $Ct::Button; if (-not $b) { Check "button '$name' exists" $false; return }; $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+function Pick($name, [switch]$Add) { $i = Named $name $Ct::ListItem; if (-not $i) { Check "line '$name' exists" $false; return }; $s = $i.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern); if ($Add) { $s.AddToSelection() } else { $s.Select() }; $i.SetFocus(); Start-Sleep -Milliseconds 200 }
 function Key($vk) { [void][W]::PostMessage($h, 0x100, $vk, 1); [void][W]::PostMessage($h, 0x101, $vk, 0xC0000001L); Start-Sleep -Milliseconds 250 }
-function Put($name, $text) { $b = Named $name $T::Edit; $b.SetFocus(); $b.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($text) }
+function Put($name, $text) { $b = Named $name $Ct::Edit; $b.SetFocus(); $b.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($text) }
 function Until([scriptblock]$t, $s = 8) { for ($i = 0; $i -lt $s * 10; $i++) { if (& $t) { return $true }; Start-Sleep -Milliseconds 100 }; $false }
 function Shot($n) { if ($Out) { [W]::Shot($h, "$Out\f-$n.png") } }
 
-Check "two folders are shown" ((Panes).Count -eq 2)
-Check "biggest first ($(Names (Panes)[0]))" (Until { (Names (Panes)[0]) -eq "Recordings|Clips|Edits|Final round.mkv|Intro.mkv" })
+Check "two folders are shown" (@(Panes).Count -eq 2)
+Check "biggest first ($(Left))" (Until { (Left) -eq "Recordings|Clips|Edits|Final round.mkv|Intro.mkv" })
 Pick "Final round.mkv"; Start-Sleep 1; Shot "window"
-Pick "Clips"; Key 0x0D; Check "Enter opens a folder" (Until { (Names (Panes)[0]) -like "Best of week 1.mkv*" }); Press "Back (Alt+Left)"; Check "Back works" (Until { (Names (Panes)[0]) -like "Recordings*" })
-Press "Documents"; Check "the side list works" (Until { (Names (Panes)[0]) -like "*Shopping list.txt*" })
+Pick "Clips"; Key 0x0D; Check "Enter opens a folder" (Until { (Left) -like "Best of week 1.mkv*" }); Press "Back (Alt+Left)"; Check "Back works" (Until { (Left) -like "Recordings*" })
+Press "Documents"; Check "the side list works" (Until { (Left) -like "*Shopping list.txt*" })
 
 # rename, delete, undo
-Pick "Shopping list.txt"; Key 0x71; Check "F2 asks for a name" (Until { $null -ne (Named "New name" $T::Edit) }); Put "New name" "bad:name"; Press "Rename"; Check "a bad name is refused" ((Test-Path "$dir\Documents\Shopping list.txt") -and $null -ne (Named "New name" $T::Edit))
-Put "New name" "Groceries.txt"; Press "Rename"; Check "renamed" (Until { (Test-Path "$dir\Documents\Groceries.txt") -and (Names (Panes)[0]) -like "*Groceries.txt*" })
+Pick "Shopping list.txt"; Key 0x71; Check "F2 asks for a name" (Until { $null -ne (Named "New name" $Ct::Edit) }); Put "New name" "bad:name"; Press "Rename"; Check "a bad name is refused" ((Test-Path "$dir\Documents\Shopping list.txt") -and $null -ne (Named "New name" $Ct::Edit))
+Put "New name" "Groceries.txt"; Press "Rename"; Check "renamed" (Until { (Test-Path "$dir\Documents\Groceries.txt") -and (Left) -like "*Groceries.txt*" })
 Press "Undo the last move, rename or delete (Ctrl+Z)"; Check "rename undone" (Until { (Test-Path "$dir\Documents\Shopping list.txt") -and -not (Test-Path "$dir\Documents\Groceries.txt") }); Start-Sleep -Milliseconds 600
 Pick "Shopping list.txt"; Pick "Video ideas.md" -Add; Key 0x2E; Check "two files go to the Recycle Bin" (Until { -not (Test-Path "$dir\Documents\Shopping list.txt") -and -not (Test-Path "$dir\Documents\Video ideas.md") }); Start-Sleep -Milliseconds 600
 Press "Undo the last move, rename or delete (Ctrl+Z)"; Check "both come back" (Until { (Test-Path "$dir\Documents\Shopping list.txt") -and (Test-Path "$dir\Documents\Video ideas.md") }); Start-Sleep -Milliseconds 600
 
 # previews
-foreach ($f in "Shopping list.txt", "Poster.pdf", "Poster.png") { Pick $f; Key 0x20; Check "big preview of $f" (Until { $null -ne (Named "Close the preview" $T::Button) }); Start-Sleep 2; Shot ("look-" + $f.Split(".")[-1]); Key 0x1B; Check "Esc closes it" (Until { $null -eq (Named "Close the preview" $T::Button) }) }
-Press "Music"; Start-Sleep 1; Pick "Evening tide.wav"; Key 0x20; Start-Sleep 2; Check "a song shows its time" ($null -ne (Named "Place in the file" $T::Slider)); Shot "look-wav"; Key 0x20; Check "Space closes it" (Until { $null -eq (Named "Close the preview" $T::Button) })
+foreach ($f in "Shopping list.txt", "Poster.pdf", "Poster.png") { Pick $f; Key 0x20; Check "big preview of $f" (Until { $null -ne (Named "Close the preview" $Ct::Button) }); Start-Sleep 2; Shot ("look-" + $f.Split(".")[-1]); Key 0x1B; Check "Esc closes it" (Until { $null -eq (Named "Close the preview" $Ct::Button) }) }
+Press "Music"; Start-Sleep 1; Pick "Evening tide.wav"; Key 0x20; Start-Sleep 2; Check "a song shows its time" ($null -ne (Named "Place in the file" $Ct::Slider)); Shot "look-wav"; Key 0x20; Check "Space closes it" (Until { $null -eq (Named "Close the preview" $Ct::Button) })
 
 # search
-Put "Search all drives" "best week"; Check "search finds it" (Until { (Names (Panes)[0]) -like "*Best of week*" }); Start-Sleep -Milliseconds 500; Shot "search"
-Put "Search all drives" ""; Check "clearing goes back to the folder" (Until { (Names (Panes)[0]) -eq "Evening tide.wav" })
-[IO.File]::WriteAllText("$dir\Music\Fresh tune.txt", "x"); Check "a new file shows by itself" (Until { (Names (Panes)[0]) -like "*Fresh tune.txt*" })
+Put "Search all drives" "best week"; Check "search finds it" (Until { (Left) -like "*Best of week*" }); Start-Sleep -Milliseconds 500; Shot "search"
+Put "Search all drives" ""; Check "clearing goes back to the folder" (Until { (Left) -eq "Evening tide.wav" })
+[IO.File]::WriteAllText("$dir\Music\Fresh tune.txt", "x"); Check "a new file shows by itself" (Until { (Left) -like "*Fresh tune.txt*" })
 
 # tabs and one folder
-Press "New tab (Ctrl+T)"; Check "a new tab has one folder" (Until { (Panes).Count -eq 1 }); Shot "tabs"; Press "Close this tab (Ctrl+W)"; Start-Sleep 1
+Press "New tab (Ctrl+T)"; Check "a new tab has one folder" (Until { @(Panes).Count -eq 1 }); Shot "tabs"; Press "Close this tab (Ctrl+W)"; Start-Sleep 1
 Press "Close"; Check "closes" ($p.WaitForExit(6000)); Check "remembers how it was" (Test-Path "$base\data\files.json")
 Check "nothing in the error log" (-not (Test-Path "$base\data\errors.log"))
 } catch { $script:bad++; Say "STOPPED: $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"; if ($h) { Shot "stopped" } }

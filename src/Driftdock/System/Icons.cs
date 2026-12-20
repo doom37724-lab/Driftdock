@@ -19,7 +19,7 @@ static class Icons
     {
         var key = size + "|" + target;
         lock (Seen) if (Seen.TryGetValue(key, out var old)) return old;
-        var made = Make(target, size);
+        var made = Make(target, size); if (size > 64) return made;   // big ones are shown one at a time
         lock (Seen) { if (Seen.Count > 300) Seen.Clear(); Seen[key] = made; }
         return made;
     }

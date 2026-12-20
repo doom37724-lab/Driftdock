@@ -20,6 +20,13 @@ public static class OwnDesktop
     [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr p);
     [DllImport("kernel32.dll")] static extern bool TerminateJobObject(IntPtr job, uint code);
 
+    static volatile IntPtr current; public static volatile bool DiskTrouble;
+    /// Ends the running test when the disk has less room than this.
+    public static System.Threading.TimerCallback DiskGuard(string drive, long least)
+    {
+        return delegate { if (!DiskTrouble && new System.IO.DriveInfo(drive).AvailableFreeSpace < least) { DiskTrouble = true; if (current != IntPtr.Zero) TerminateJobObject(current, 2); } };
+    }
+
     public static int Run(string command, int seconds)
     {
         string name = "DriftdockTest" + Process.GetCurrentProcess().Id; IntPtr desk = CreateDesktop(name, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
@@ -28,9 +35,9 @@ public static class OwnDesktop
         {
             var si = new SI { desktop = name }; si.cb = Marshal.SizeOf(typeof(SI)); PI pi;
             if (!CreateProcess(null, new StringBuilder(command), IntPtr.Zero, IntPtr.Zero, false, 4 | 0x8000000, IntPtr.Zero, null, ref si, out pi)) throw new Win32Exception();
-            IntPtr job = CreateJobObject(IntPtr.Zero, null); AssignProcessToJobObject(job, pi.process); ResumeThread(pi.thread);
+            IntPtr job = CreateJobObject(IntPtr.Zero, null); AssignProcessToJobObject(job, pi.process); current = job; ResumeThread(pi.thread);
             int code = -1; if (WaitForSingleObject(pi.process, (uint)seconds * 1000) == 0) GetExitCodeProcess(pi.process, out code);
-            TerminateJobObject(job, 1); return code;
+            current = IntPtr.Zero; TerminateJobObject(job, 1); return code;
         }
         finally { CloseDesktop(desk); }
     }

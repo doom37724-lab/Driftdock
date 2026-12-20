@@ -21,7 +21,7 @@ sealed class App : Application
     static readonly bool Demo = Quiet && Environment.GetEnvironmentVariable("DRIFTDOCK_DEMO") == "1";
     static string Tag => Test ? "Driftdock.Test" : "Driftdock.SingleInstance";
 
-    public Store Store { get; } = new(); public Clips Clips { get; } = new(); public Media Media { get; } public Updates Updates { get; } = new();
+    public Store Store { get; } = new(); public Clips Clips { get; } = new(); public Media Media { get; } public Updates Updates { get; } = new(); public Links Links { get; } = new();
     public PillWindow Pill { get; private set; } = null!; public Release? NewVersion { get; private set; }
     DockWindow? _dock; AppBar? _bar; SettingsWindow? _settings; Process? _guard; DateTime _guardTried;
     readonly DispatcherTimer _tick = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) }, _soon = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(120) };
@@ -30,7 +30,11 @@ sealed class App : Application
     [STAThread]
     static void Main(string[] args)
     {
-        if (args is ["--scan", var root, var file]) { Environment.ExitCode = Files.Scan.Run(root, file); return; }
+        if (args is ["--scan", var root, var file])
+        {
+            // the app holds the other end of the input line: when it closes, this has to end too
+            if (Console.IsInputRedirected) new Thread(() => { try { while (Console.In.Read() >= 0) { } } catch (IOException) { } Environment.Exit(1); }) { IsBackground = true }.Start();
+            Environment.ExitCode = Files.Scan.Run(root, file); return; }
         using var one = new Mutex(true, @"Local\" + Tag, out bool first);
         using var open = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\" + Tag + ".Open");
         using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\" + Tag + ".Quit");
@@ -53,7 +57,8 @@ sealed class App : Application
         Pill.Show(); _taskbarMade = Native.RegisterWindowMessageW("TaskbarCreated");
         if (!Quiet) SetHotkey(Store.Now.HotkeyMods, Store.Now.HotkeyKey);
         if (Demo) { Media.Pretend(); foreach (var t in new[] { "https://github.com/doom37724-lab/Driftdock", "Pick up bread, milk and a birthday card", "#F05C62" }) Clips.Add(new(t, null, null, DateTime.Now)); }
-        Apply(); Store.Changed += Apply; if (!Demo) Media.Start(); Colours();
+        Links.Changed += () => Dispatcher.BeginInvoke(() => _dock?.Minute());
+        Apply(); Store.Changed += Apply; Links.Start(); if (!Demo) Media.Start(); Colours();
         _ = Search.LoadApps().ContinueWith(_ => Dispatcher.BeginInvoke(Soon));   // gives the dock its app names
         _onEvent = (_, ev, h, obj, child, _, _) =>
         {

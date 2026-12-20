@@ -243,6 +243,43 @@ sealed class ControlsTab(App app) : Tab(app)
     readonly Slider _volume = new() { Maximum = 1, LargeChange = .05, SmallChange = .02 }; readonly TextBlock _level = Make.Text("", 12.5, "Soft"), _speaker = Make.Icon("\uE767", 17), _mic = Make.Icon("\uE720", 17), _micText = Make.Text("", 13);
     readonly WrapPanel _speakers = new() { Margin = new(0, 10, 0, 8) }; Button _video = null!, _sleep = null!; TextBlock _sleepText = null!;
     readonly DispatcherTimer _slow = new() { Interval = TimeSpan.FromMilliseconds(600) }, _sure = new() { Interval = TimeSpan.FromSeconds(3) }; bool _reading; string _seen = "";
+    LinkTile _blue = null!, _wifi = null!;
+
+    /// <summary>A switch with a small arrow beside it that opens Windows' own page for it.</summary>
+    sealed class LinkTile : Grid
+    {
+        readonly TextBlock _text = Make.Text("", 11.5, "Soft"), _icon; readonly Button _b; readonly string _name; readonly DispatcherTimer _wait = new() { Interval = TimeSpan.FromSeconds(3) }; string _now = "";
+        public LinkTile(string glyph, string name, string page, Action<LinkTile> click, Action<string> open)
+        {
+            _name = name; _icon = Make.Icon(glyph, 18); Margin = new(3, 0, 3, 0); ColumnDefinitions.Add(new()); ColumnDefinitions.Add(new() { Width = new(34) });
+            var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new(12, 0, 0, 0) }; words.Children.Add(Make.Text(name, 13)); words.Children.Add(_text);
+            var row = Make.Columns(GridLength.Auto, Make.Star()); row.Children.Add(_icon.At(0, 0)); row.Children.Add(words.At(0, 1));
+            _b = Make.Button(row, name, () => click(this), false); _b.HorizontalContentAlignment = HorizontalAlignment.Stretch; _b.Padding = new(14, 9, 34, 9); Grid.SetColumnSpan(_b, 2); Children.Add(_b);
+            var more = Make.Button(Make.Icon("\uE76C", 10, "Soft"), name + " settings", () => open(page)); more.Padding = new(4); Children.Add(more.At(0, 1));
+            _wait.Tick += (_, _) => { _wait.Stop(); _text.Text = _now; };
+        }
+        public void Show(LinkState s)
+        {
+            Visibility = s.Has ? Visibility.Visible : Visibility.Collapsed; _now = s.On is null ? "Switched off by Windows" : s.Text; if (!_wait.IsEnabled) _text.Text = _now;
+            _b.Background = s.On == true ? new SolidColorBrush(((SolidColorBrush)Make.Brush("Accent")).Color) { Opacity = .38 } : Make.Brush("Field");
+            System.Windows.Automation.AutomationProperties.SetName(_b, _name); System.Windows.Automation.AutomationProperties.SetHelpText(_b, _now);
+        }
+        /// <summary>A short message in place of the state. False when it was there already: the second press counts.</summary>
+        public bool Say(string t) { if (_wait.IsEnabled && _text.Text == t) { Quiet(); return false; } _text.Text = t; _wait.Stop(); _wait.Start(); return true; }
+        public void Quiet() { _wait.Stop(); _text.Text = _now; }
+    }
+
+    async void Blue(LinkTile t)
+    {
+        var l = App.Links; bool on = l.Bluetooth.On != true;
+        // a Bluetooth mouse or keyboard would be gone at once, so turning it off while something is connected takes two presses
+        if (!on && l.InUse > 0 && t.Say("Press again to turn off")) return;
+        if (!await l.SetBluetooth(on)) t.Say("Windows didn't allow it");
+    }
+    async void Wifi(LinkTile t) { if (!await App.Links.SetWifi(App.Links.Wifi.On != true)) t.Say("Windows didn't allow it"); }
+    void Page(string page) { App.Pill.CloseUp(false); App.Launch(page); }
+    void Link() { _blue.Show(App.Links.Bluetooth); _wifi.Show(App.Links.Wifi); }
+    void LinkSoon() => App.Dispatcher.BeginInvoke(Link);
 
     protected override FrameworkElement Build()
     {
@@ -262,7 +299,7 @@ sealed class ControlsTab(App app) : Tab(app)
         }
         Tile("\uE7C5", "Screenshot", () => { App.Pill.CloseUp(false); AppWindows.Start("ms-screenclip:"); });
         (_video, _) = Tile("\uE714", "Video mode", () => { App.Store.Set(s => s with { VideoMode = !s.VideoMode }); Mark(); }); _video.ToolTip = "Hides your clipboard, files, reminders and window names while you record";
-        Tile("\uE7C4", "Taskbar", () => { App.Pill.CloseUp(true); App.PeekTaskbar(); });
+        Tile("\uE7C4", "App icons", () => { App.Pill.CloseUp(true); App.PeekTaskbar(); });
         Tile("\uE72E", "Lock", () => { App.Pill.CloseUp(false); Native.LockWorkStation(); });
         (_sleep, _sleepText) = Tile("\uE708", "Sleep", () =>   // two presses: sleeping by accident would stop whatever is running
         {
@@ -270,12 +307,14 @@ sealed class ControlsTab(App app) : Tab(app)
             _sure.Stop(); _sleepText.Text = "Sleep"; App.Pill.CloseUp(false); Task.Run(() => Native.SetSuspendState(false, false, false));
         });
         _sure.Tick += (_, _) => { _sure.Stop(); _sleepText.Text = "Sleep"; };
-        var all = new StackPanel(); all.Children.Add(row); all.Children.Add(new ScrollViewer { Content = _speakers, MaxHeight = 92, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false }); all.Children.Add(tiles);
+        var links = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Margin = new(0, 0, 0, 8) }; _blue = new("\uE702", "Bluetooth", "ms-settings:bluetooth", Blue, Page); _wifi = new("\uE701", "Wi-Fi", "ms-settings:network-wifi", Wifi, Page); links.Children.Add(_blue); links.Children.Add(_wifi);
+        var panel = Make.Button(Make.Text("Windows panel", 12.5), "Windows' own quick settings (Windows key + A)", () => { App.Pill.CloseUp(false); Native.Press(0x5B, 0x41); }); panel.Background = Make.Brush("Field"); panel.Margin = new(3, 0, 3, 0); links.Children.Add(panel);
+        var all = new StackPanel(); all.Children.Add(row); all.Children.Add(new ScrollViewer { Content = _speakers, MaxHeight = 92, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false }); all.Children.Add(links); all.Children.Add(tiles);
         _slow.Tick += (_, _) => Read();
         return all;
     }
-    public override void Shown() { _seen = ""; Read(); Mark(); _slow.Start(); }
-    public override void Hidden() { _slow.Stop(); _sure.Stop(); if (_sleepText is not null) _sleepText.Text = "Sleep"; }
+    public override void Shown() { _seen = ""; Read(); Mark(); Link(); App.Links.Changed += LinkSoon; App.Links.Read(); _slow.Start(); }
+    public override void Hidden() { App.Links.Changed -= LinkSoon; _blue.Quiet(); _wifi.Quiet(); _slow.Stop(); _sure.Stop(); if (_sleepText is not null) _sleepText.Text = "Sleep"; }
     void Mark() => _video.Background = App.Store.Now.VideoMode ? new SolidColorBrush(((SolidColorBrush)Make.Brush("Accent")).Color) { Opacity = .38 } : Make.Brush("Field");
     void Read()
     {

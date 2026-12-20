@@ -36,6 +36,27 @@ static class Places
         return l;
     }
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string name, uint access, uint share, nint sa, uint how, uint flags, nint t);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool DeviceIoControl(Microsoft.Win32.SafeHandles.SafeFileHandle h, uint code, int[] q, int qn, byte[] o, int on, out int got, nint ov);
+    static readonly Dictionary<string, bool> Watchable = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>False for network places and anything on USB: following changes there would stop the drive from being ejected.</summary>
+    public static bool CanWatch(string path)
+    {
+        if (path.StartsWith(@"\\") || Path.GetPathRoot(path) is not { Length: > 1 } root) return false;
+        lock (Watchable) if (Watchable.TryGetValue(root, out var known)) return known;
+        bool ok = false;
+        try
+        {
+            if (new DriveInfo(root).DriveType == DriveType.Fixed)
+            {
+                using var h = CreateFileW(@"\\.\" + root[..2], 0, 3, 0, 3, 0, 0); var o = new byte[1024];
+                ok = !h.IsInvalid && DeviceIoControl(h, 0x2D1400, [0, 0, 0], 12, o, o.Length, out var n, 0) && n >= 32 ? BitConverter.ToInt32(o, 28) != 7 : true;   // 7 = USB; unknown kinds count as inside the PC
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException) { }
+        lock (Watchable) Watchable[root] = ok; return ok;
+    }
+
     /// <summary>A path as parts to click on: what to show, and where it leads.</summary>
     public static List<(string name, string path)> Parts(string path)
     {

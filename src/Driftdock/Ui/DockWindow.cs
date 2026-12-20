@@ -13,7 +13,7 @@ sealed class DockWindow : GlassWindow
 {
     const double BarH = 52, Gap = 6, WinH = 76;
     readonly App _app; readonly StackPanel _bar = new() { Orientation = Orientation.Horizontal, Height = BarH, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new(0, 0, 0, Gap) }, _apps = new() { Orientation = Orientation.Horizontal };
-    readonly TextBlock _time = Make.Text("", 12.5), _date = Make.Text("", 11, "Soft"), _mic = Make.Icon("\uE720", 15, "Soft"), _battery = Make.Text("", 12, "Soft");
+    readonly TextBlock _time = Make.Text("", 12.5), _date = Make.Text("", 11, "Soft"), _mic = Make.Icon("\uE720", 15, "Soft"), _battery = Make.Text("", 12, "Soft"), _net = Make.Icon("\uE839", 15, "Soft"), _blue = Make.Icon("\uE702", 14, "Soft");
     readonly Dictionary<string, Item> _items = new(StringComparer.OrdinalIgnoreCase); bool _first = true; nint _front;
 
     sealed class Item { public required string Target; public required Button Button; public required Border Dot; public List<nint> Windows = []; public bool Pinned; public ContextMenu? Menu; }
@@ -23,7 +23,9 @@ sealed class DockWindow : GlassWindow
         _app = app; Title = "Driftdock dock";
         var s = Make.Button(StartTiles(out var bounce), "Start", () => { bounce(); Native.Press(0x5B); }); s.Width = 42; s.Height = 42; _bar.Children.Add(s);
         _bar.Children.Add(Tool("\uE721", "Search", () => app.Pill.Open(1), 17)); _bar.Children.Add(_apps); _bar.Children.Add(Line());
-        _bar.Children.Add(Tool("\uE70E", "Show the Windows taskbar for a moment", app.PeekTaskbar, 11, 28));
+        _bar.Children.Add(Tool("\uE70E", "Small app icons (shows the Windows taskbar for a moment)", app.PeekTaskbar, 11, 28));
+        var links = new StackPanel { Orientation = Orientation.Horizontal }; _blue.Margin = new(0, 0, 8, 0); links.Children.Add(_blue); links.Children.Add(_net);
+        var link = Make.Button(links, "Bluetooth, Wi-Fi and sound", () => app.Pill.Open(PillWindow.QuickTab)); link.Height = 40; link.Padding = new(9, 8, 9, 8); _bar.Children.Add(link);
         var mic = Make.Button(_mic, "Microphone on or off", app.ToggleMic); mic.Width = 34; mic.Height = 40; _bar.Children.Add(mic);
         _battery.Margin = new(4, 0, 8, 0); _bar.Children.Add(_battery);
         var clock = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; _time.HorizontalAlignment = _date.HorizontalAlignment = HorizontalAlignment.Right; clock.Children.Add(_time); clock.Children.Add(_date);
@@ -76,6 +78,7 @@ sealed class DockWindow : GlassWindow
     {
         var n = DateTime.Now; _time.Text = n.ToShortTimeString(); _date.Text = n.ToShortDateString();
         var m = Audio.MicMuted; _mic.Text = m == false ? "\uE720" : "\uF781"; ((Button)_mic.Parent).Visibility = m is null ? Visibility.Collapsed : Visibility.Visible;
+        var l = _app.Links; _net.Text = l.Glyph; _blue.Visibility = l.Bluetooth.On == true ? Visibility.Visible : Visibility.Collapsed; _blue.SetResourceReference(TextBlock.ForegroundProperty, l.InUse > 0 ? "Accent" : "Soft");
         bool has = Native.GetSystemPowerStatus(out var p) && (p.Battery & 128) == 0 && p.Percent <= 100;
         _battery.Visibility = has ? Visibility.Visible : Visibility.Collapsed; if (has) _battery.Text = $"{p.Percent}%";
     }

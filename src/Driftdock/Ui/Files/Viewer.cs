@@ -36,8 +36,8 @@ sealed class Glance : Border
         var e = s[0].E; _name.Text = e.Name; if (s[0].Size >= 0) Fact(Listing.SizeText(s[0].Size)); Fact("Changed " + e.Changed.ToString("g"));
         if (e.IsFolder) { Put(null, null, "\uE8B7"); return; }
         await Task.Delay(60); if (turn != _turn) return;   // racing through a list with the arrow keys shouldn't load every picture
-        bool away = await Task.Run(() => Peek.Away(e.Path)); var (pic, icon) = await Task.Run(() => (away ? null : Icons.Preview(e.Path, 256), Icons.Get(e.Path, 64))); if (turn != _turn) return; Put(pic, icon, "");
-        if (away) { Fact("Only in the cloud"); return; }
+        var away = await Task.Run(() => Peek.Away(e.Path)); var (pic, icon) = await Task.Run(() => (away != false ? null : Icons.Preview(e.Path, 256), Icons.Get(e.Path, 64))); if (turn != _turn) return; Put(pic, icon, "");
+        if (away != false) { Fact(away == true ? "Only in the cloud" : "Can't be read"); return; }
         var facts = await Peek.Facts(e.Path, Peek.Of(e.Name)); if (turn == _turn) facts.ForEach(Fact);
     }
     void Fact(string t) { var x = Make.Text(t, 12, "Soft"); x.Margin = new(0, 2, 0, 0); x.TextWrapping = TextWrapping.Wrap; _facts.Children.Add(x); }
@@ -51,7 +51,7 @@ sealed class Glance : Border
 /// <summary>The big preview over the whole window (Space).</summary>
 sealed class Viewer : Grid, IDisposable
 {
-    readonly TextBlock _name = Make.Text("", 14, bold: true); readonly ContentControl _stage = new() { Focusable = false, Margin = new(24, 4, 24, 20) }; MediaElement? _media; DispatcherTimer? _tick; int _turn;
+    readonly TextBlock _name = Make.Text("", 14, bold: true); readonly ContentControl _stage = new() { Focusable = false, Margin = new(24, 4, 24, 20) }; MediaElement? _media; DispatcherTimer? _tick; FileStream? _paper; int _turn;
 
     public Viewer(FilesWindow w)
     {
@@ -62,13 +62,13 @@ sealed class Viewer : Grid, IDisposable
         foreach (var b in new[] { open, x }) System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(b, true);
         top.Children.Add(open.At(0, 1)); top.Children.Add(x.At(0, 2)); Children.Add(top.At(0)); Children.Add(_stage.At(1));
     }
-    void Stop() { _tick?.Stop(); _tick = null; if (_media is { } m) { _media = null; m.Stop(); m.Close(); m.Source = null; } }
+    void Stop() { _tick?.Stop(); _tick = null; if (_media is { } m) { _media = null; m.Stop(); m.Close(); m.Source = null; } _paper?.Dispose(); _paper = null; }
     public void Dispose() { _turn++; Stop(); _stage.Content = null; }
 
     public async void Show(Entry e)
     {
         Stop(); int turn = ++_turn; _name.Text = e.Name; _stage.Content = null; if (e.IsFolder) { Plain(e, null); return; }
-        if (await Task.Run(() => Peek.Away(e.Path))) { if (turn == _turn) Plain(e, "This file is only in the cloud. Open it to download it."); return; }
+        var away = await Task.Run(() => Peek.Away(e.Path)); if (away != false) { if (turn == _turn) Plain(e, away == true ? "This file is only in the cloud. Open it to download it." : "This file is gone, or it can't be read."); return; }
         if (turn != _turn) return;
         switch (Peek.Of(e.Name))
         {
@@ -98,7 +98,7 @@ sealed class Viewer : Grid, IDisposable
             var c = await Task.Run(() => { try { var l = Listing.Read(e.Path); return $"{l.Count(x => x.IsFolder)} folders and {l.Count(x => !x.IsFolder)} files in here"; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return "Windows doesn't let you look in this folder."; } });
             if (turn == _turn) words.Text = c; return;
         }
-        var s = await Task.Run(() => (Peek.Away(e.Path) ? null : Icons.Preview(e.Path, 1024)) ?? Icons.Get(e.Path, 256)); if (turn != _turn || s is null) return; pic.Source = s;
+        var s = await Task.Run(() => (Peek.Away(e.Path) != false ? null : Icons.Preview(e.Path, 1024)) ?? Icons.Get(e.Path, 256)); if (turn != _turn || s is null) return; pic.Source = s;
         if (s.PixelWidth > 256) { pic.Width = pic.Height = double.NaN; pic.MaxHeight = Math.Max(200, ActualHeight - 180); }
     }
 
@@ -116,7 +116,7 @@ sealed class Viewer : Grid, IDisposable
         if (song) { var pic = Make.Image(null, 220); g.Children.Add(pic.At(0)); Cover(pic); } else m.MouseLeftButtonUp += (_, _) => Toggle();
         line.ValueChanged += (_, _) => { if (!mine && m.NaturalDuration.HasTimeSpan) m.Position = m.NaturalDuration.TimeSpan * line.Value; };
         m.MediaOpened += (_, _) => Time(); m.MediaEnded += (_, _) => { m.Position = TimeSpan.Zero; m.Pause(); on = false; icon.Text = "\uE768"; };
-        m.MediaFailed += (_, _) => { if (turn == _turn) { Stop(); Plain(e, "Windows can't play this kind of file here. Open shows it in your own player."); } };
+        m.MediaFailed += (_, _) => { if (turn == _turn) { Stop(); Plain(e, "This can't be played here. Open shows it in your own player."); } };
         _tick = new() { Interval = TimeSpan.FromMilliseconds(250) }; _tick.Tick += (_, _) => Time(); _tick.Start(); _stage.Content = g; m.Source = new Uri(e.Path); m.Play();
 
         void Toggle() { on = !on; if (on) m.Play(); else m.Pause(); icon.Text = on ? "\uE769" : "\uE768"; }
@@ -128,8 +128,8 @@ sealed class Viewer : Grid, IDisposable
         }
     }
 
-    /// <summary>One page of a PDF, drawn when it first comes into view.</summary>
-    sealed class Page(PdfDocument doc, uint n, double width) : INotifyPropertyChanged
+    /// <summary>One page of a PDF, drawn when it comes into view. Only the last pages are kept: a long PDF would fill the memory.</summary>
+    sealed class Page(PdfDocument doc, uint n, double width, Queue<Page> kept, SemaphoreSlim one) : INotifyPropertyChanged
     {
         public event PropertyChangedEventHandler? PropertyChanged; ImageSource? _pic; bool _asked;
         public double Width => width; public double Height { get; } = Tall(doc, n, width);
@@ -137,22 +137,29 @@ sealed class Viewer : Grid, IDisposable
         public ImageSource? Pic { get { if (!_asked) { _asked = true; Draw(); } return _pic; } }
         async void Draw()
         {
+            await one.WaitAsync();
             try
             {
+                if (PropertyChanged is null) await Task.Delay(1); if (PropertyChanged is null) { _asked = false; return; }   // scrolled past before its turn came
                 using var p = doc.GetPage(n); using var s = new global::Windows.Storage.Streams.InMemoryRandomAccessStream(); await p.RenderToStreamAsync(s, new() { DestinationWidth = (uint)(width * 1.5) });
                 var b = new BitmapImage(); b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.StreamSource = s.AsStream(); b.EndInit(); b.Freeze(); _pic = b; PropertyChanged?.Invoke(this, new(nameof(Pic)));
+                kept.Enqueue(this); while (kept.Count > 16) { var old = kept.Dequeue(); old._pic = null; old._asked = false; }
             }
-            catch (Exception ex) when (ex is COMException or IOException or NotSupportedException) { }
+            catch (Exception) { }   // closed while drawing, or a damaged page: it stays white
+            finally { one.Release(); }
         }
     }
     async void Pages(Entry e, int turn)
     {
+        FileStream? file = null;
         try
         {
-            var d = await PdfDocument.LoadFromFileAsync(await global::Windows.Storage.StorageFile.GetFileFromPathAsync(e.Path)); if (turn != _turn) return;
-            double w = Math.Clamp(ActualWidth - 120, 300, 900); var l = new ListBox { ItemsSource = Enumerable.Range(0, (int)Math.Min(d.PageCount, 1000)).Select(i => new Page(d, (uint)i, w)).ToList(), Focusable = false };
+            file = await Task.Run(() => Peek.Read(e.Path));   // opened here, so it can be let go of the moment the preview closes
+            var d = await PdfDocument.LoadFromStreamAsync(file.AsRandomAccessStream()); if (turn != _turn) { file.Dispose(); return; }
+            _paper = file; double w = Math.Clamp(ActualWidth - 120, 300, 900); var kept = new Queue<Page>(); var one = new SemaphoreSlim(1);
+            var l = new ListBox { ItemsSource = Enumerable.Range(0, (int)Math.Min(d.PageCount, 1000)).Select(i => new Page(d, (uint)i, w, kept, one)).ToList(), Focusable = false };
             l.SetResourceReference(StyleProperty, "Pages"); _name.Text = $"{e.Name}   {d.PageCount} {(d.PageCount == 1 ? "page" : "pages")}"; _stage.Content = l;
         }
-        catch (Exception) { if (turn == _turn) Plain(e, "This PDF can't be shown here. It may be locked with a password."); }   // Windows reports a locked or damaged PDF in many ways
+        catch (Exception) { file?.Dispose(); if (turn == _turn) Plain(e, "This PDF can't be shown here. It may be locked with a password."); }   // Windows reports a locked or damaged PDF in many ways
     }
 }

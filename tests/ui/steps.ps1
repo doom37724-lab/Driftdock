@@ -56,7 +56,11 @@ Press $pillUi "Clipboard and reminders"; Start-Sleep 1; Put $pillUi "New reminde
 Check "typed reminder is saved" (Until { (Settings).Reminders.Count -eq 1 -and (Settings).Reminders[0].Text -eq "Pizza" })
 Put $pillUi "New reminder" "buy milk"; Start-Sleep -Milliseconds 300; Key $pill 0x0D; Start-Sleep -Milliseconds 500; Press $pillUi "1 hour"; Check "asks when if there is no time" (Until { (Settings).Reminders.Count -eq 2 })
 Start-Sleep -Milliseconds 500; if ($Out) { [W]::Shot($pill, "$Out\t-notes.png") }
-Press $pillUi "Quick controls"; Start-Sleep 1; Press $pillUi "Video mode"; Check "video mode is remembered" (Until { (Settings).VideoMode -eq $true })
+Press $pillUi "Quick controls"; Start-Sleep 1
+function Help($name) { (Named $pillUi $name).Current.HelpText }   # a test copy only pretends to switch them
+Press $pillUi "Bluetooth"; Start-Sleep -Milliseconds 500; Check "Bluetooth with a headset connected needs two presses" ((Help "Bluetooth") -eq "Headphones"); Press $pillUi "Bluetooth"; Check "Bluetooth goes off" (Until { (Help "Bluetooth") -eq "Off" }); Press $pillUi "Bluetooth"; Check "and on again" (Until { (Help "Bluetooth") -eq "Headphones" })
+Press $pillUi "Wi-Fi"; Check "Wi-Fi goes off" (Until { (Help "Wi-Fi") -eq "Off" })
+Press $pillUi "Video mode"; Check "video mode is remembered" (Until { (Settings).VideoMode -eq $true })
 if ($Out) { [W]::Shot($pill, "$Out\t-quick.png") }
 Press $pillUi "Video mode"; Key $pill 0x1B; Check "Esc closes it" (Until { [W]::Height($pill) -lt 70 }); Start-Sleep 1
 Check "closed pill shows no leftovers of the panel" ($null -eq (Named $pillUi "Quick controls"))

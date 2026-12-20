@@ -1,12 +1,16 @@
 """Makes a home folder full of made-up files, for pictures and tests of the file window.
 Big ones are "sparse": they say 40 GB but take no room. Usage: py demo-files.py <empty folder>"""
-import math, os, struct, subprocess, sys, wave
+import ctypes, math, os, struct, subprocess, sys, wave
 from PIL import Image, ImageDraw
 home = os.path.abspath(sys.argv[1]); os.makedirs(home)
 def at(p): p = os.path.join(home, p); os.makedirs(os.path.dirname(p), exist_ok=True); return p
 def big(p, size):
     p = at(p); open(p, "wb").close(); subprocess.run(["fsutil", "sparse", "setflag", p], check=True, capture_output=True)
-    with open(p, "r+b") as f: f.truncate(int(size))
+    # Python's own truncate would really write all those zeros; SetEndOfFile on a sparse file doesn't
+    k = ctypes.WinDLL("kernel32", use_last_error=True); k.CreateFileW.restype = ctypes.c_void_p; h = ctypes.c_void_p(k.CreateFileW(p, 0x40000000, 0, None, 3, 0, None))
+    ok = k.SetFilePointerEx(h, ctypes.c_longlong(int(size)), None, 0) and k.SetEndOfFile(h); k.CloseHandle(h)
+    high = ctypes.c_ulong(); low = k.GetCompressedFileSizeW(p, ctypes.byref(high)) & 0xFFFFFFFF
+    if not ok or high.value or low > 2**20: sys.exit("A pretend file takes real room: stopped.")
 def picture(p, w, h, top, low, sun):
     im = Image.new("RGB", (w, h)); d = ImageDraw.Draw(im)
     for y in range(h): t = y / h; d.line([(0, y), (w, y)], fill=tuple(round(a + (b - a) * t) for a, b in zip(top, low)))

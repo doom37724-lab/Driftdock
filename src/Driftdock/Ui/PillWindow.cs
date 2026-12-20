@@ -11,7 +11,9 @@ namespace Driftdock.Ui;
 sealed class PillWindow : GlassWindow
 {
     enum Look { Tucked, Small, Note, Open }
-    const double W = 660, H = 430, PanelW = 600, Gap = 8;
+    /// <summary>Where the pages are, for buttons elsewhere that open one.</summary>
+    public const int QuickTab = 3;
+    const double W = 660, H = 460, PanelW = 600, Gap = 8;
     readonly App _app; readonly Tab[] _tabs; int _tab; Look _look = Look.Small; bool _tuck, _over; nint _before;
     readonly Grid _small = new() { Height = 34, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, Gap, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, Cursor = Cursors.Hand, Background = Brushes.Transparent };
     readonly Grid _open = new() { Width = PanelW, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, Gap, 0, 0), Opacity = 0, Visibility = Visibility.Collapsed };

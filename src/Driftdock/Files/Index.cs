@@ -65,10 +65,10 @@ sealed unsafe class Index : IDisposable
             i += pos; while (at[rec + 1] <= i) rec++;
             pos = at[rec + 1]; if ((++n & 1023) == 0 && stop.IsCancellationRequested) return;
             int s = Score(Name(rec), words); if (s <= 0) continue;
-            if (noise[rec] != 0) s -= 400;
+            if (noise[rec] != 0) s -= 400; if (Folder[rec] >= 0) s += 12;
             if (best.Count == most && best.TryPeek(out _, out var worst) && s - 2 <= worst) continue;
             int deep = 0; for (int p = rec; p > 0 && deep < 40; p = Parent[p]) deep++;
-            s -= deep * 2; if (Folder[rec] >= 0) s += 12;
+            s -= deep * 2;
             if (best.Count < most) best.Enqueue(PathOf(rec), s); else if (best.TryPeek(out _, out worst) && s > worst) { best.Dequeue(); best.Enqueue(PathOf(rec), s); }
         }
     }
@@ -125,11 +125,19 @@ static class Lists
     public static bool Ready { get { lock (Gate) return Open().Count > 0; } }
     public static void Close() { lock (Gate) { _open.ForEach(o => o.Dispose()); _open = []; _looked = default; _new = default; } }
 
-    public static (long size, int things)? Measure(string folder) { lock (Gate) return Open().OrderByDescending(o => o.Root.Length).Select(o => o.Measure(folder)).FirstOrDefault(x => x is not null); }
+    public static (long size, int things)? Measure(string folder) 
+    {
+        lock (Gate)
+            foreach (var o in Open().OrderByDescending(o => o.Root.Length).ToList())
+                try { if (o.Measure(folder) is { } m) return m; } catch (Exception ex) when (ex is IndexOutOfRangeException or ArgumentException) { Drop(o, ex); }
+        return null;
+    }
+    /// <summary>A list that turns out to be damaged is thrown away; the app makes a new one.</summary>
+    static void Drop(Index i, Exception? ex) { Sys.Log.Write("A search list is damaged; it will be made again", ex); _open.Remove(i); i.Dispose(); try { File.Delete(i.FileName); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
 
     static List<string> Fresh()
     {
-        var f = new FileInfo(Changes); if (!f.Exists) return []; if (f.Length == _new.size) return _new.paths;
+        var f = new FileInfo(Changes); if (!f.Exists) return []; if (_new.paths is { } had && f.Length == _new.size) return had;
         try
         {
             using var r = new StreamReader(new FileStream(Changes, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)); var l = new List<string>();
@@ -149,7 +157,7 @@ static class Lists
         var best = new PriorityQueue<string, int>();
         lock (Gate)
         {
-            foreach (var i in Open()) i.Find(words, best, most * 2, stop);
+            foreach (var i in Open().ToList()) try { i.Find(words, best, most * 2, stop); } catch (Exception ex) when (ex is IndexOutOfRangeException or ArgumentException) { Drop(i, ex); }
             foreach (var p in Fresh()) if (Index.Score(Path.GetFileName(p), words) is > 0 and var s) best.Enqueue(p, s + 60);   // new things are often what you want
         }
         var sorted = new List<string>(); while (best.TryDequeue(out var p, out _)) sorted.Add(p); sorted.Reverse();
