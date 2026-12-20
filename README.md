@@ -30,6 +30,8 @@ Your pinned and open apps. Click to open, switch or minimize, middle-click for a
 ## Start
 Driftdock has its own Start menu, in the same glass: search, your pinned apps, recent files, all apps, and the power button. It opens from the dock and with the Windows key. Right-click an app to pin it. You can go back to Windows' own Start menu in Settings.
 
+![The Start menu](docs/screenshots/start.png)
+
 ## Files
 A file window of its own, next to File Explorer (which stays your default):
 - **Instant search** over the drives inside your PC.
@@ -38,11 +40,13 @@ A file window of its own, next to File Explorer (which stays your default):
 - **Big previews** with the Space key: pictures, video, sound, PDF and text.
 - **Undo** for moving, renaming and deleting. Deleted files go to the Recycle Bin.
 
+![The file window with two folders](docs/screenshots/files.png)
+
 ## Good manners
 - **Your colours.** The glass matches your wallpaper, live ones like Wallpaper Engine too. Or pick your own gradient in Settings.
 - **Out of the way.** Both bars leave when a game or video is full screen. Over a maximized window the pill shrinks to a thin line.
 - **Video mode** hides your clipboard, files, reminders and window names while you record.
-- **Light.** At rest it used about 0.01% of the processor on the PC it was made on (a 16-core Ryzen 9 5950X) and about 90 MB of memory.
+- **Light.** At rest it used about 0.01% of the processor on the PC it was made on (a 16-core Ryzen 9 5950X) and about 120 MB of memory.
 - **Private.** The list for instant search holds the names, sizes and places of your files. It stays on your PC, takes roughly 80 MB per million files, and is deleted when you switch it off. For the Windows key, Driftdock only checks whether a pressed key is that key; what you type is not kept. Nothing is sent online, except a question to GitHub for the newest version when you press Check now or switch on the daily check. The clipboard list is never saved, and skips what password managers mark as private.
 
 ![Your own gradient](docs/screenshots/own-colours.png)
