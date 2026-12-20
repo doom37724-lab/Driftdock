@@ -118,7 +118,7 @@ sealed class App : Application
     bool HideBar => Store.Now is { DockOn: true, HideTaskbar: true } && !Quiet;
     void Strip()
     {
-        if (_dock is not null && !Quiet) _dock.Inset = HideBar ? 0 : AppBar.TaskbarHeight(_dockH);
+        if (_dock is not null && !Quiet) _dock.Inset = HideBar && _guardFails < 3 ? 0 : AppBar.TaskbarHeight(_dockH);
     }
 
     nint Message(nint h, int msg, nint w, nint l, ref bool handled)
@@ -190,11 +190,11 @@ sealed class App : Application
         {
             // something ends it every time: then the taskbar stays, instead of coming and going all day
             _guardFails = _guard.ExitTime.ToUniversalTime() - _guardTried < TimeSpan.FromSeconds(10) ? _guardFails + 1 : 0;
-            if (_guardFails >= 3) { Log.Write("The taskbar guard keeps ending, so the taskbar stays", null); return false; }
+            if (_guardFails >= 3) { Log.Write("The taskbar guard keeps ending, so the taskbar stays", null); Strip(); return false; }
         }
         _guardTried = DateTime.UtcNow; _guard?.Dispose(); _guard = null;
         try { _guard = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "DriftdockGuard.exe"), Environment.ProcessId.ToString()) { UseShellExecute = false }); }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or FileNotFoundException) { Log.Write("The taskbar guard did not start, so the taskbar stays", ex); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or FileNotFoundException) { Log.Write("The taskbar guard did not start, so the taskbar stays", ex); if (++_guardFails >= 3) Strip(); }
         return _guard is not null;
     }
 

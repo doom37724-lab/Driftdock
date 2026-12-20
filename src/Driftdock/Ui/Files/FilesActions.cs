@@ -50,9 +50,11 @@ sealed partial class FilesWindow
     }
     static string Count(int n) => n == 1 ? "1 thing" : $"{n} things";
 
-    void Done(Outcome r, string said, string? pick, string? where)
+    /// <param name="gone">Something was deleted for good</param>
+    void Done(Outcome r, string said, string? pick, string? where, bool gone = false)
     {
-        if (r.Steps.Count > 0) _undo.Push(r.Steps); _undoButton.IsEnabled = _undo.Count > 0 && !_undoing;
+        // an empty job marks something that can't be taken back, so Undo doesn't quietly take back an older one instead
+        if (r.Steps.Count > 0) _undo.Push(r.Steps); else if ((r.Made.Count > 0 || gone) && _undo.TryPeek(out var top) && top.Count > 0) _undo.Push([]); _undoButton.IsEnabled = _undo.Count > 0 && !_undoing;
         foreach (var p in r.Steps.SelectMany(s => new[] { s.From, s.To }).Concat(r.Made)) Sizes.Forget(p);
         Again(where, pick); if (Active.Results && r.Steps.Count > 0) Find(true);
         Say(r.Finished ? said : r.Made.Count + r.Steps.Count == 0 ? "Nothing was changed." : "Not everything was done.");
@@ -61,7 +63,9 @@ sealed partial class FilesWindow
 
     async void Undo()
     {
-        if (_undoing || _undo.Count == 0) return; if (_jobs > 0) { Say("Wait until the other job is done."); return; } _undoing = true; _undoButton.IsEnabled = false; var steps = _undo.Pop(); Say("Putting it back...");
+        if (_undoing || _undo.Count == 0) return; if (_jobs > 0) { Say("Wait until the other job is done."); return; }
+        if (_undo.Peek().Count == 0) { _undo.Pop(); Say("The last thing you did can't be undone. Press Undo again to take back the one before it."); return; }
+        _undoing = true; _undoButton.IsEnabled = false; var steps = _undo.Pop(); Say("Putting it back...");
         try
         {
             bool ok = await Work(() => FileWork.Undo(steps, _h), steps.Select(s => s.To).ToList());
@@ -79,7 +83,7 @@ sealed partial class FilesWindow
         {
             var r = await Work(() => FileWork.Delete(paths, _h), paths);
             // without a place in the Recycle Bin there is nothing to undo: Windows asked, and deleted it for good
-            Done(r, r.Steps.Count == 0 ? "Deleted." : $"{Count(r.Steps.Count)} in the Recycle Bin. Undo brings {(r.Steps.Count == 1 ? "it" : "them")} back.", null, null);
+            Done(r, r.Steps.Count == 0 ? "Deleted." : $"{Count(r.Steps.Count)} in the Recycle Bin. Undo brings {(r.Steps.Count == 1 ? "it" : "them")} back.", null, null, r.Finished && r.Steps.Count == 0);
         }
         finally { _deleting = false; }
     }

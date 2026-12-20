@@ -40,6 +40,13 @@ public class FileWorkTests : IDisposable
         Assert.Equal(2, Directory.GetFiles(A + "\\two\\in").Length); Assert.True(await FileWork.Undo(r.Steps, 0));
         Assert.Equal([A + "\\one\\in\\one.txt"], Directory.GetFiles(A + "\\one", "*", SearchOption.AllDirectories)); Assert.Equal([A + "\\two\\in\\two.txt"], Directory.GetFiles(A + "\\two", "*", SearchOption.AllDirectories));
     }
+    [Fact] public async Task UndoOfTwoFoldersWithTheSameNameMovedTogether()
+    {
+        var q = _d + "\\q"; Directory.CreateDirectory(q + "\\sub"); File.WriteAllText(q + "\\sub\\theirs.txt", "q"); FileWork.SayYes = true; Outcome r;
+        try { r = await FileWork.Move([A + "\\sub", q + "\\sub", A + "\\one.txt"], B, 0); } finally { FileWork.SayYes = false; }
+        Assert.Equal(2, Directory.GetFiles(B + "\\sub").Length); Assert.True(await FileWork.Undo(r.Steps, 0));
+        Assert.Equal("q", File.ReadAllText(q + "\\sub\\theirs.txt")); Assert.Equal([A + "\\sub\\deep.txt"], Directory.GetFiles(A + "\\sub")); Assert.Equal("1", File.ReadAllText(A + "\\one.txt"));
+    }
     [Fact] public async Task AFileAndItsFolderDeletedTogetherBothComeBack()
     {
         var r = await FileWork.Delete([A + "\\sub\\deep.txt", A + "\\sub"], 0); Assert.False(Directory.Exists(A + "\\sub"));

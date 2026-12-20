@@ -149,12 +149,15 @@ public static class FileWork
         var back = steps.Reverse().ToList(); bool ok = true;
         var trash = back.Where(s => s.What == Did.Deleted).ToList(); if (trash.Count > 0) ok &= await Restore(trash);
         foreach (var s in back.Where(s => s.What == Did.Renamed)) ok &= Exists(s.To) && (await Run(owner, AllowUndo, op => op.RenameItem(Item(s.To), Path.GetFileName(s.From), null))).Finished;
-        foreach (var g in back.Where(s => s.What == Did.Moved).GroupBy(s => Path.GetDirectoryName(s.From)!, StringComparer.OrdinalIgnoreCase))
+        // strictly in order: a folder must not go back before the things that were put into it later
+        var moved = back.Where(s => s.What == Did.Moved).ToList();
+        for (int i = 0; i < moved.Count;)
         {
-            var here = g.Where(s => Exists(s.To)).ToList(); ok &= here.Count == g.Count(); if (here.Count == 0) continue;
+            var dir = Path.GetDirectoryName(moved[i].From)!; var g = moved.Skip(i).TakeWhile(s => Same(Path.GetDirectoryName(s.From), dir)).ToList(); i += g.Count;
+            var here = g.Where(s => Exists(s.To)).ToList(); ok &= here.Count == g.Count; if (here.Count == 0) continue;
             // a folder that went to another drive, or was put together with another, is gone by now
-            try { Directory.CreateDirectory(g.Key); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ok = false; continue; }
-            ok &= (await Run(owner, AllowUndo | NoMkdirAsk, op => { var d = Item(g.Key); foreach (var s in here) op.MoveItem(Item(s.To), d, Path.GetFileName(s.From), null); })).Finished;
+            try { Directory.CreateDirectory(dir); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ok = false; continue; }
+            ok &= (await Run(owner, AllowUndo | NoMkdirAsk, op => { var d = Item(dir); foreach (var s in here) op.MoveItem(Item(s.To), d, Path.GetFileName(s.From), null); })).Finished;
         }
         return ok;
     }
