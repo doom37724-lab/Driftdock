@@ -2,6 +2,11 @@
 
 Every version on GitHub is listed here, newest first. Downloads are on the [Releases page](https://github.com/doom37724-lab/Driftdock/releases).
 
+## 0.3.1
+
+### Added
+- **End task** in the dock's right-click menu, for a program that hangs or won't close. It stops at once, like End task in Windows, so unsaved work in it is lost.
+
 ## 0.3.0
 
 ### Added
