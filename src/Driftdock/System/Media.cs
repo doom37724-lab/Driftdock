@@ -72,7 +72,7 @@ sealed class Media(Dispatcher ui)
             foreach (var a in all.Where(a => !_heard.Exists(h => h.SourceAppUserModelId == a.SourceAppUserModelId))) { a.PlaybackInfoChanged += OnPlay; _heard.Add(a); }
             return all.MaxBy(a =>
             {
-                var i = a.GetPlaybackInfo();
+                if (a.GetPlaybackInfo() is not { } i) return -1;   // a player that is just closing has nothing to say
                 return (i.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing ? 4 : 0) + (i.PlaybackType == global::Windows.Media.MediaPlaybackType.Music ? 2 : 0) + (a.SourceAppUserModelId == first ? 1 : 0);
             });
         }
@@ -89,7 +89,7 @@ sealed class Media(Dispatcher ui)
         try
         {
             var p = await s.TryGetMediaPropertiesAsync();
-            if (turn != _turn) return;   // a newer song came in while we waited
+            if (turn != _turn || p is null) return;   // a newer song came in while we waited
             bool same = Now is not null && Now.Title == p.Title && Now.Artist == p.Artist;
             Now = new(p.Title ?? "", p.Artist ?? "", false, default, default, default, false);
             if (!same) Cover = null;
@@ -112,11 +112,12 @@ sealed class Media(Dispatcher ui)
         try
         {
             var i = s.GetPlaybackInfo(); var t = s.GetTimelineProperties();
+            if (i is null || t is null) { Now = null; Changed?.Invoke(); return; }   // it is just closing
             Now = Now with
             {
                 Playing = i.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing,
                 Length = t.EndTime - t.StartTime, At = t.Position - t.StartTime, AtTime = t.LastUpdatedTime,
-                CanSeek = i.Controls.IsPlaybackPositionEnabled,
+                CanSeek = i.Controls?.IsPlaybackPositionEnabled == true,
             };
         }
         catch (COMException) { Now = null; }

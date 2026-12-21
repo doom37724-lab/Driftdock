@@ -24,7 +24,7 @@ public static class W {
 [void][W]::SetProcessDPIAware()
 $data = Join-Path ([IO.Path]::GetTempPath()) ("driftdock-ui-" + [guid]::NewGuid().ToString("N")); New-Item -ItemType Directory $data | Out-Null
 $map = "$env:WINDIR\System32\charmap.exe"
-[IO.File]::WriteAllText("$data\settings.json", (@{ ClipboardOn = $false; HideTaskbar = $false; HotkeyMods = 7; HotkeyKey = 0x87; Pins = @(@{ Name = "Character Map"; Target = $map }) } | ConvertTo-Json -Depth 5))
+[IO.File]::WriteAllText("$data\settings.json", (@{ ClipboardOn = $false; HideTaskbar = $false; HotkeyMods = 7; HotkeyKey = 0x87; Kept = @("my address", "my spare text"); Pins = @(@{ Name = "Character Map"; Target = $map }) } | ConvertTo-Json -Depth 5))
 $env:DRIFTDOCK_DATA = $data; $myhome = "$data\home"; foreach ($f in "Downloads", "Desktop", "Documents", "Videos") { New-Item -ItemType Directory "$myhome\$f" -Force | Out-Null }
 [IO.File]::WriteAllText("$myhome\Documents\Holiday budget 2026.txt", "x"); [IO.File]::WriteAllText("$myhome\Downloads\Newest note.txt", "x"); $env:DRIFTDOCK_HOME = $myhome; $env:DRIFTDOCK_ROOTS = "$myhome\"
 $exe = "$repo\publish\Driftdock\Driftdock.exe"; $p = Start-Process $exe -PassThru
@@ -53,13 +53,18 @@ Start-Process $exe -Wait; Check "opens" (Until { [W]::Height($pill) -gt 150 }); 
 if ($Out) { [W]::Shot($pill, "$Out\t-music.png"); [W]::Shot($dock, "$Out\t-dock.png") }
 Press $pillUi "Search"; Start-Sleep 1; Put $pillUi "What to search for" "notepad"; Check "finds Notepad" (Until { $null -ne (Named $pillUi "Notepad") })
 Start-Sleep 1; if ($Out) { [W]::Shot($pill, "$Out\t-search.png") }
+Put $pillUi "What to search for" "12*4.5"; Check "search works out a sum" (Until { $null -ne (Named $pillUi "= 54") })
 Press $pillUi "Files"; Check "Files shows the newest file" (Until { $null -ne (Named $pillUi "Newest note.txt") }); if ($Out) { [W]::Shot($pill, "$Out\t-files.png") }
 Check "the search list is made by itself" (Until { @(Get-ChildItem "$data\search" -Filter *.list -ErrorAction SilentlyContinue).Count -eq 1 } 60)
 Press $pillUi "Search"; Start-Sleep 1; Put $pillUi "What to search for" "holiday budget"; Check "search uses that list" (Until { $null -ne (Named $pillUi "Holiday budget 2026.txt") })
 Check "the file window is on the dock" ($null -ne (Named $dockUi "Driftdock Files"))
 Press $pillUi "Clipboard and reminders"; Start-Sleep 1; Put $pillUi "New reminder" "pizza in 12 min"; Start-Sleep -Milliseconds 300; Key $pill 0x0D
 Check "typed reminder is saved" (Until { (Settings).Reminders.Count -eq 1 -and (Settings).Reminders[0].Text -eq "Pizza" })
-Put $pillUi "New reminder" "buy milk"; Start-Sleep -Milliseconds 300; Key $pill 0x0D; Start-Sleep -Milliseconds 500; Press $pillUi "1 hour"; Check "asks when if there is no time" (Until { (Settings).Reminders.Count -eq 2 })
+Check "kept texts are there after a start" ($null -ne (Named $pillUi "my address"))
+Press $pillUi "Stop keeping"; Check "a kept text can be let go" (Until { @((Settings).Kept) -join "|" -eq "my spare text" })
+Put $pillUi "New reminder" "bins every monday at 18:00"; Start-Sleep -Milliseconds 300; Key $pill 0x0D
+Check "a repeating reminder is saved" (Until { @((Settings).Reminders | Where-Object { $_.Every -eq "Week" -and $_.Text -eq "Bins" }).Count -eq 1 })
+Put $pillUi "New reminder" "buy milk"; Start-Sleep -Milliseconds 300; Key $pill 0x0D; Start-Sleep -Milliseconds 500; Press $pillUi "1 hour"; Check "asks when if there is no time" (Until { (Settings).Reminders.Count -eq 3 })
 Start-Sleep -Milliseconds 500; if ($Out) { [W]::Shot($pill, "$Out\t-notes.png") }
 Press $pillUi "Quick controls"; Start-Sleep 1
 function Help($name) { (Named $pillUi $name).Current.HelpText }   # a test copy only pretends to switch them

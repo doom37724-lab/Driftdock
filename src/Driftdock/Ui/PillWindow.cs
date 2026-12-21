@@ -144,7 +144,7 @@ sealed class PillWindow : GlassWindow
     void Answer(bool later)
     {
         if (_reminder is not { } r) return; _reminder = null;
-        _app.RemoveReminder(r.Id); if (later) _app.AddReminder(r.Text, DateTime.Now.AddMinutes(10));
+        _app.Answered(r); if (later) _app.AddReminder(r.Text, DateTime.Now.AddMinutes(10));
         Show(Rest, 280);
     }
 }

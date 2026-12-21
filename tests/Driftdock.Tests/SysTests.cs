@@ -36,6 +36,62 @@ public class ReminderTests
     public void AsksWhenThereIsNoTime(string typed) => Assert.Null(ReminderText.Read(typed, Now));
 }
 
+public class RepeatTests
+{
+    static readonly DateTime Now = new(2026, 12, 19, 15, 0, 0);   // a Saturday afternoon
+    [Theory]
+    [InlineData("vitamins every day at 9am", "Vitamins", "2026-12-20 09:00", Every.Day)]
+    [InlineData("vitamins every day at 9", "Vitamins", "2026-12-20 09:00", Every.Day)]
+    [InlineData("walk every evening at 7", "Walk", "2026-12-19 19:00", Every.Day)]
+    [InlineData("every day vitamins", "Vitamins", "2026-12-20 09:00", Every.Day)]
+    [InlineData("stretch every evening", "Stretch", "2026-12-19 18:00", Every.Day)]
+    [InlineData("stand up every weekday 10:30", "Stand up", "2026-12-21 10:30", Every.Weekday)]
+    [InlineData("bins every monday at 18:00", "Bins", "2026-12-21 18:00", Every.Week)]
+    [InlineData("call mum every saturday at 6pm", "Call mum", "2026-12-19 18:00", Every.Week)]
+    [InlineData("call mum every saturday at 1pm", "Call mum", "2026-12-26 13:00", Every.Week)]
+    [InlineData("pizza in 12 min", "Pizza", "2026-12-19 15:12", Every.Once)]
+    public void Reads(string typed, string text, string due, Every every) => Assert.Equal((text, DateTime.Parse(due), every), ReminderText.ReadAll(typed, Now));
+    [Theory] [InlineData("buy milk")] [InlineData("water every plant")] public void StillAsks(string typed) => Assert.Null(ReminderText.ReadAll(typed, Now));
+
+    static DateTime? Next(string due, Every e, string now) => ReminderText.Next(new(Guid.Empty, "x", DateTime.Parse(due), e), DateTime.Parse(now));
+    [Fact] public void ComesBack()
+    {
+        Assert.Null(Next("2026-12-19 09:00", Every.Once, "2026-12-19 09:01"));
+        Assert.Equal(DateTime.Parse("2026-12-20 09:00"), Next("2026-12-19 09:00", Every.Day, "2026-12-19 09:01"));
+        Assert.Equal(DateTime.Parse("2026-12-24 09:00"), Next("2026-12-19 09:00", Every.Day, "2026-12-23 12:00"));      // the PC was off for days: once, not four times
+        Assert.Equal(DateTime.Parse("2026-12-21 09:00"), Next("2026-12-18 09:00", Every.Weekday, "2026-12-18 09:01"));  // Friday, then Monday
+        Assert.Equal(DateTime.Parse("2026-12-28 18:00"), Next("2026-12-21 18:00", Every.Week, "2026-12-21 18:00"));
+        Assert.Equal(DateTime.Parse("2027-01-04 18:00"), Next("2026-12-21 18:00", Every.Week, "2026-12-28 18:00"));     // answered exactly on the next one
+    }
+    [Fact] public void OldAndNewSettingsBothRead()
+    {
+        var d = Directory.CreateTempSubdirectory("driftdock-store-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(d, "settings.json"), """{ "Reminders": [ { "Id": "6f9619ff-8b86-d011-b42d-00c04fc964ff", "Text": "Old", "Due": "2026-12-20T09:00:00" } ] }""");
+            var s = new Store(d); Assert.Equal(Every.Once, s.Now.Reminders.Single().Every); Assert.Empty(s.Now.Kept);
+            s.Set(x => x with { Kept = ["my address"], Reminders = [new(Guid.NewGuid(), "New", DateTime.Now, Every.Weekday)] });
+            var again = new Store(d); Assert.Equal(["my address"], again.Now.Kept); Assert.Equal(Every.Weekday, again.Now.Reminders.Single().Every);
+        }
+        finally { Directory.Delete(d, true); }
+    }
+}
+
+public class SumTests
+{
+    [Theory]
+    [InlineData("12*4.5", "54")] [InlineData("(3+4)/2", "3.5")] [InlineData("2+3*4", "14")] [InlineData("10-4-3", "3")] [InlineData("100-20-30", "50")] [InlineData("1000-50", "950")] [InlineData("2^3^2", "512")] [InlineData("-2^2", "-4")]
+    [InlineData("20% of 80", "16")] [InlineData("50+10%", "55")] [InlineData("80-25%", "60")] [InlineData("200*10%", "20")] [InlineData("1,250 * 2", "2500")] [InlineData("3 x 4", "12")]
+    [InlineData("0.1+0.2", "0.3")] [InlineData("=7*6=", "42")] [InlineData("10/4", "2.5")] [InlineData("(1+2", "3")] [InlineData("100000*100000", "10000000000")] [InlineData("5*-3", "-15")]
+    public void Works(string typed, string answer) => Assert.Equal(answer, Sums.Answer(typed));
+    [Theory]
+    [InlineData("")] [InlineData("42")] [InlineData("-5")] [InlineData("notepad")] [InlineData("7 zip")] [InlineData("5/0")] [InlineData("5+")] [InlineData("2026-12-21")] [InlineData("12/24/2026")] [InlineData("2026-12")] [InlineData("555-123-4567")]
+    [InlineData("1.2.3+4")] [InlineData("3 4+1")] [InlineData("9^9^9^9")] [InlineData("()")] [InlineData("c++")] [InlineData("notes 2+2")]
+    public void IsNotASum(string typed) => Assert.Null(Sums.Answer(typed));
+    [Fact] public void DeepBracketsDoNotCrash() => Assert.Null(Sums.Answer(new string('(', 90) + "1+1"));
+    [Fact] public void TheAnswerComesFirstInSearch() => Assert.Equal("54", Search.Apps("12*4.5")[0].Answer);
+}
+
 public class PaletteTests
 {
     static byte[] Dots(params (int n, byte r, byte g, byte b)[] c) => c.SelectMany(x => Enumerable.Repeat(new byte[] { x.b, x.g, x.r, 255 }, x.n).SelectMany(v => v)).ToArray();

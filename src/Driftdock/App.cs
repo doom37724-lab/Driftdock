@@ -248,7 +248,15 @@ sealed class App : Application
     }
 
     public void ToggleMic() { Audio.SetMicMuted(Audio.MicMuted != true); _dock?.Minute(); if (!Pill.IsOpen && !Quiet && LastFront != 0) Native.SetForegroundWindow(LastFront); }
-    public void AddReminder(string text, DateTime due) => Store.Set(s => s with { Reminders = [.. s.Reminders, new(Guid.NewGuid(), text, due)] });
+    public void AddReminder(string text, DateTime due, Every every = Every.Once) => Store.Set(s => s with { Reminders = [.. s.Reminders, new(Guid.NewGuid(), text, due, every)] });
+    /// <summary>A reminder was answered: one that repeats moves on to its next time, any other is done.</summary>
+    public void Answered(Reminder r)
+    {
+        if (ReminderText.Next(r, DateTime.Now) is { } next) Store.Set(s => s with { Reminders = s.Reminders.Select(x => x.Id == r.Id ? x with { Due = next } : x).ToList() });
+        else RemoveReminder(r.Id);
+    }
+    public const int MostKept = 10, LongestKept = 5000;
+    public void Keep(string text, bool on) => Store.Set(s => { var k = s.Kept.Where(x => x != text).ToList(); if (on && k.Count < MostKept && text.Length <= LongestKept) k.Insert(0, text); return s with { Kept = k }; });
     public void RemoveReminder(Guid id) => Store.Set(s => s with { Reminders = s.Reminders.Where(r => r.Id != id).ToList() });
 
     public List<Pin> Pins { get { if (Store.Now.Pins is null) Store.Set(s => s with { Pins = FirstPins.Read() }); return Store.Now.Pins!; } }

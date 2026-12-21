@@ -158,14 +158,14 @@ sealed class SearchTab(App app) : Tab(app)
     internal static Button Line(Found f, Action click, double most = 330)
     {
         var row = Make.Columns(new(30), GridLength.Auto, Make.Star());
-        var pic = Make.Image(null, 20); pic.HorizontalAlignment = HorizontalAlignment.Left; row.Children.Add(pic.At(0, 0)); Load(pic, f.Target);
+        var pic = Make.Image(null, 20); pic.HorizontalAlignment = HorizontalAlignment.Left; row.Children.Add(pic.At(0, 0)); if (f.Answer is null) Load(pic, f.Target); else row.Children.Add(Make.Icon("\uE8EF", 17, "Accent").At(0, 0));
         var n = Make.Text(f.Name, 13.5); n.MaxWidth = most; row.Children.Add(n.At(0, 1));
         var w = Make.Text(f.Where, 11.5, "Faint"); w.Margin = new(12, 1, 0, 0); row.Children.Add(w.At(0, 2));
         var b = Make.Button(row, f.Name, click, false); b.HorizontalContentAlignment = HorizontalAlignment.Stretch; b.Padding = new(10, 8, 10, 8); return b;
     }
     static async void Load(Image i, string target) => i.Source = await Task.Run(() => Icons.Get(target, 32));
     void Mark() { for (int i = 0; i < _list.Children.Count; i++) ((Button)_list.Children[i]).Background = i == _at && _box.Text.Length > 0 ? Make.Brush("Hover") : Brushes.Transparent; }
-    void Open(Found f) { App.Pill.CloseUp(false); if (!f.IsApp && System.IO.Directory.Exists(f.Target)) App.OpenFiles(f.Target); else App.Launch(f.Target); }
+    void Open(Found f) { if (f.Answer is { } a) { Driftdock.Sys.Clips.Copy(a); App.Pill.CloseUp(true); return; } App.Pill.CloseUp(false); if (!f.IsApp && System.IO.Directory.Exists(f.Target)) App.OpenFiles(f.Target); else App.Launch(f.Target); }
 }
 
 sealed class NotesTab(App app) : Tab(app)
@@ -198,48 +198,53 @@ sealed class NotesTab(App app) : Tab(app)
         DockPanel.SetDock(h, Dock.Top); d.Children.Add(h); DockPanel.SetDock(empty, Dock.Top); d.Children.Add(empty);
         d.Children.Add(new ScrollViewer { Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false }); return d;
     }
-    public override void Shown() { App.Clips.Changed += Clips; App.Store.Changed += Reminders; _box.Clear(); _ask.Visibility = Visibility.Collapsed; Clips(); Reminders(); }
-    public override void Hidden() { App.Clips.Changed -= Clips; App.Store.Changed -= Reminders; _clips.Children.Clear(); _reminders.Children.Clear(); }
+    public override void Shown() { App.Clips.Changed += Clips; App.Store.Changed += Clips; App.Store.Changed += Reminders; _box.Clear(); _ask.Visibility = Visibility.Collapsed; Clips(); Reminders(); }
+    public override void Hidden() { App.Clips.Changed -= Clips; App.Store.Changed -= Clips; App.Store.Changed -= Reminders; _clips.Children.Clear(); _reminders.Children.Clear(); }
 
     void Clips()
     {
         _clips.Children.Clear(); var s = App.Store.Now; bool hide = s.VideoMode || !s.ClipboardOn; _clear.Visibility = !hide && App.Clips.All.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        _empty.Text = s.VideoMode ? "Hidden in video mode" : !s.ClipboardOn ? "Clipboard list is off. You can switch it on in Settings." : App.Clips.All.Count == 0 ? "Copy something and it shows up here. Click it later to copy it again." : "";
+        if (!s.VideoMode) foreach (var k in s.Kept) _clips.Children.Add(Row(Words(k), "Copy kept text", () => { Driftdock.Sys.Clips.Copy(k); App.Pill.CloseUp(true); }, () => App.Keep(k, false), "Stop keeping", kept: true));
+        _empty.Text = s.VideoMode ? "Hidden in video mode" : !s.ClipboardOn ? "Clipboard list is off. You can switch it on in Settings." : App.Clips.All.Count == 0 ? "Copy something and it shows up here. Click it later to copy it again, or pin it to keep it." : "";
         _empty.Visibility = _empty.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         if (hide) return;
-        foreach (var c in App.Clips.All)
+        foreach (var c in App.Clips.All.Where(c => c.Text is null || !s.Kept.Contains(c.Text)))
         {
             FrameworkElement what;
-            if (c.Text is { } t) { var x = Make.Text(string.Join(" ", t[..Math.Min(t.Length, 300)].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)), 13); x.TextWrapping = TextWrapping.Wrap; x.MaxHeight = 36; what = x; }
+            if (c.Text is { } t) what = Words(t);
             else { var p = new Border { Height = 46, Width = Math.Min(160, 46.0 * c.Small!.PixelWidth / c.Small.PixelHeight), CornerRadius = new(6), HorizontalAlignment = HorizontalAlignment.Left }; Make.Fill(p, c.Small); what = p; }
-            _clips.Children.Add(Row(what, "Copy again", () => { App.Clips.CopyBack(c); App.Pill.CloseUp(true); }, () => App.Clips.Remove(c)));
+            _clips.Children.Add(Row(what, "Copy again", () => { App.Clips.CopyBack(c); App.Pill.CloseUp(true); }, () => App.Clips.Remove(c),
+                keep: c.Text is { Length: <= Driftdock.App.LongestKept } && s.Kept.Count < Driftdock.App.MostKept ? () => App.Keep(c.Text, true) : null));
         }
     }
-    static Grid Row(FrameworkElement what, string name, Action? click, Action remove)
+    static TextBlock Words(string t) { var x = Make.Text(string.Join(" ", t[..Math.Min(t.Length, 300)].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)), 13); x.TextWrapping = TextWrapping.Wrap; x.MaxHeight = 36; return x; }
+    static Grid Row(FrameworkElement what, string name, Action? click, Action remove, string removeName = "Remove", bool kept = false, Action? keep = null)
     {
         var g = new Grid { Margin = new(0, 0, 4, 3) };
-        var b = Make.Button(what, name, click ?? (() => { }), click is not null); b.HorizontalContentAlignment = HorizontalAlignment.Stretch; b.Padding = new(10, 7, 30, 7); b.Background = Make.Brush("Field"); b.IsHitTestVisible = click is not null; b.Focusable = click is not null;
-        var x = Make.Button(Make.Icon("\uE711", 10, "Soft"), "Remove", remove, false); x.HorizontalAlignment = HorizontalAlignment.Right; x.VerticalAlignment = VerticalAlignment.Center; x.Margin = new(0, 0, 3, 0);
-        g.Children.Add(b); g.Children.Add(x); return g;
+        var b = Make.Button(what, name, click ?? (() => { }), click is not null); b.HorizontalContentAlignment = HorizontalAlignment.Stretch; b.Padding = new(10, 7, keep is null ? 30 : 54, 7); b.Background = Make.Brush("Field"); b.IsHitTestVisible = click is not null; b.Focusable = click is not null;
+        var x = Make.Button(Make.Icon(kept ? "\uE841" : "\uE711", kept ? 12 : 10, kept ? "Accent" : "Soft"), removeName, remove, kept); x.HorizontalAlignment = HorizontalAlignment.Right; x.VerticalAlignment = VerticalAlignment.Center; x.Margin = new(0, 0, 3, 0);
+        g.Children.Add(b); g.Children.Add(x);
+        if (keep is not null) { var k = Make.Button(Make.Icon("\uE718", 12, "Soft"), "Keep", keep); k.HorizontalAlignment = HorizontalAlignment.Right; k.VerticalAlignment = VerticalAlignment.Center; k.Margin = new(0, 0, 27, 0); g.Children.Add(k); }
+        return g;
     }
     void Reminders()
     {
         _reminders.Children.Clear(); bool hide = App.Store.Now.VideoMode; var all = App.Store.Now.Reminders.OrderBy(r => r.Due).ToList();
-        _none.Text = hide ? "Hidden in video mode" : all.Count == 0 ? "Type what and when: \u201Ccall mum at 6pm\u201D, \u201Cbins tomorrow 8:30\u201D." : ""; _none.Visibility = _none.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+        _none.Text = hide ? "Hidden in video mode" : all.Count == 0 ? "Type what and when: \u201Ccall mum at 6pm\u201D, \u201Cbins tomorrow 8:30\u201D, \u201Cvitamins every day at 9\u201D." : ""; _none.Visibility = _none.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         if (hide) return;
         foreach (var r in all)
         {
-            var t = new StackPanel(); t.Children.Add(Make.Text(r.Text, 13)); t.Children.Add(Make.Text(ReminderText.When(r.Due, DateTime.Now), 11.5, "Accent"));
+            var t = new StackPanel(); t.Children.Add(Make.Text(r.Text, 13)); t.Children.Add(Make.Text(ReminderText.When(r.Due, DateTime.Now) + ReminderText.Often(r), 11.5, "Accent"));
             _reminders.Children.Add(Row(t, r.Text, null, () => App.RemoveReminder(r.Id)));
         }
     }
     void Add()
     {
         if (string.IsNullOrWhiteSpace(_box.Text)) return;
-        if (ReminderText.Read(_box.Text, DateTime.Now) is var (text, due)) Save(text, due);
+        if (ReminderText.ReadAll(_box.Text, DateTime.Now) is var (text, due, every)) Save(text, due, every);
         else { _text = _box.Text.Trim(); _ask.Visibility = Visibility.Visible; }   // no time in it: ask with one click
     }
-    void Save(string text, DateTime due) { App.AddReminder(text, due); _box.Clear(); _ask.Visibility = Visibility.Collapsed; }
+    void Save(string text, DateTime due, Every every = Every.Once) { App.AddReminder(text, due, every); _box.Clear(); _ask.Visibility = Visibility.Collapsed; }
 }
 
 sealed class ControlsTab(App app) : Tab(app)

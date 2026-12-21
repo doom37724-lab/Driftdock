@@ -59,7 +59,9 @@ sealed class Clips
         Changed?.Invoke();
     }
 
-    public void CopyBack(Clip c)
+    public void CopyBack(Clip c) => Copy(c);
+    public static void Copy(string text) => Copy(new Clip(text, null, null, DateTime.Now));
+    static void Copy(Clip c)
     {
         for (int i = 0; i < 5; i++)
             try { if (c.Text is not null) Clipboard.SetText(c.Text); else Clipboard.SetImage(c.Picture!); return; }

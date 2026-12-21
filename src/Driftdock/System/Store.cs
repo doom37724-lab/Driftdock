@@ -4,7 +4,9 @@ using System.Text.Json;
 namespace Driftdock.Sys;
 
 public sealed record Pin(string Name, string Target);
-public sealed record Reminder(Guid Id, string Text, DateTime Due);
+/// <summary>How often a reminder comes back.</summary>
+public enum Every { Once, Day, Weekday, Week }
+public sealed record Reminder(Guid Id, string Text, DateTime Due, Every Every = Every.Once);
 
 /// <summary>Where the colours come from.</summary>
 public enum Look { Wallpaper, Windows, Own }
@@ -21,6 +23,8 @@ public sealed record Settings
     public string ColourLeft { get; init; } = "#1C96AC";
     public string ColourRight { get; init; } = "#5B3FA8";
     public bool ClipboardOn { get; init; } = true;
+    /// <summary>Copied texts the owner chose to keep. Only these are saved; the rest of the clipboard list never is.</summary>
+    public List<string> Kept { get; init; } = [];
     public bool VideoMode { get; init; }
     /// <summary>Keep a list of file names and sizes, for instant search. Off deletes it.</summary>
     public bool FileList { get; init; } = true;
@@ -58,7 +62,7 @@ public sealed class Store
         {
             if (!File.Exists(_file)) return new();
             var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(_file), Json) ?? new();
-            return s with { Reminders = s.Reminders ?? [] };
+            return s with { Reminders = s.Reminders ?? [], Kept = s.Kept ?? [] };
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {

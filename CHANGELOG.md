@@ -2,6 +2,16 @@
 
 Every version on GitHub is listed here, newest first. Downloads are on the [Releases page](https://github.com/doom37724-lab/Driftdock/releases).
 
+## 0.4.0
+
+### Added
+- **Sums in search:** type *12\*4.5*, *(3+4)/2* or *20% of 80* in the pill or in Start, and press Enter to copy the answer.
+- **Keep copied text:** the pin next to something you copied keeps it at the top of the list, also after a restart. Up to 10 texts. Only what you pin is saved.
+- **Repeating reminders:** *vitamins every day at 9*, *stand up every weekday 10:30*, *bins every monday at 18:00*.
+
+### Fixed
+- An error when a music player closed at the moment Driftdock was looking at it.
+
 ## 0.3.1
 
 ### Added

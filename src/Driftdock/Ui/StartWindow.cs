@@ -78,7 +78,7 @@ sealed class StartWindow : GlassWindow
         if (!IsOpen) return; IsOpen = false; _closed = DateTime.UtcNow; _turn++; _wait.Stop(); _all.CacheMode = new BitmapCache(Scale); Make.Fade(_all, 0, 90); Rise(Way, 110); Appear(false, Way, 110); _hide.Start(); Keyboard(false);
         if (back && !App.Quiet && _before != 0 && Native.IsWindow(_before)) Native.SetForegroundWindow(_before); _app.TidySoon(); _ = Task.Run(Driftdock.Files.Lists.Close);
     }
-    void Go(Found f) { if (!IsOpen) return; Close(false); if (!f.IsApp && System.IO.Directory.Exists(f.Target)) _app.OpenFiles(f.Target); else _app.Launch(f.Target); }
+    void Go(Found f) { if (!IsOpen) return; if (f.Answer is { } a) { Clips.Copy(a); Close(true); return; } Close(false); if (!f.IsApp && System.IO.Directory.Exists(f.Target)) _app.OpenFiles(f.Target); else _app.Launch(f.Target); }
 
     void Keys(object s, KeyEventArgs e)
     {

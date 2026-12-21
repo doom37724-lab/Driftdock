@@ -9,6 +9,43 @@ public static partial class ReminderText
     [GeneratedRegex(@"\b(?:(tomorrow|today|tonight)\s*)?(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b|\b(?:(tomorrow|today|tonight)\s*)?(?:at\s+)?(\d{1,2}):(\d{2})\b|\b(?:(tomorrow|today|tonight)\s+)?at\s+(\d{1,2})\b", RegexOptions.IgnoreCase)] private static partial Regex At();
     [GeneratedRegex(@"\b(tomorrow|tonight)\b", RegexOptions.IgnoreCase)] private static partial Regex Day();
 
+    [GeneratedRegex(@"\b(?:every|each)\s+(day|morning|evening|weekday|workday|week|(?:mon|tues|wednes|thurs|fri|satur|sun)day)s?\b", RegexOptions.IgnoreCase)] private static partial Regex Again();
+
+    /// <summary>Like <see cref="Read"/>, and also "every day at 9", "every weekday 7:30" and "every monday at 18:00". Without a time that is 9 in the morning.</summary>
+    public static (string text, DateTime due, Every every)? ReadAll(string typed, DateTime now)
+    {
+        var m = Again().Match(typed);
+        if (!m.Success) return Read(typed, now) is var (t, d) ? (t, d, Every.Once) : null;
+        var word = m.Groups[1].Value.ToLowerInvariant(); var left = typed.Remove(m.Index, m.Length);
+        // Read as if the day had just begun: "every day at 9" typed at noon means 9 in the morning, not tonight.
+        if (Read(left, In().IsMatch(left) ? now : now.Date) is var (text, due))
+        {
+            if (word == "evening" && due.Hour < 12) due = due.AddHours(12);
+            if (due <= now) due = due.AddDays(1);
+        }
+        else
+        {
+            text = Rest(left, Match.Empty); due = now.Date.AddHours(word == "evening" ? 18 : 9); if (due <= now) due = due.AddDays(1);
+        }
+        if (word is "weekday" or "workday") return (text, Skip(due), Every.Weekday);
+        if (word == "week") return (text, due, Every.Week);
+        if (!Enum.TryParse<DayOfWeek>(word, true, out var on)) return (text, due, Every.Day);
+        while (due.DayOfWeek != on) due = due.AddDays(1);
+        return (text, due, Every.Week);
+    }
+    static DateTime Skip(DateTime d) { while (d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) d = d.AddDays(1); return d; }
+
+    /// <summary>When a repeating reminder comes next, after now: days the PC was off are skipped. Null for a reminder that comes once.</summary>
+    public static DateTime? Next(Reminder r, DateTime now)
+    {
+        if (r.Every == Every.Once) return null;
+        int step = r.Every == Every.Week ? 7 : 1; var due = r.Due.AddDays(step);
+        if (due <= now) due = due.AddDays(Math.Ceiling((now - due).TotalDays / step) * step);
+        if (due <= now) due = due.AddDays(step);
+        return r.Every == Every.Weekday ? Skip(due) : due;
+    }
+    public static string Often(Reminder r) => r.Every switch { Every.Day => ", every day", Every.Weekday => ", every weekday", Every.Week => $", every {r.Due:dddd}", _ => "" };
+
     /// <summary>The text and the time, or null when no time was found (the app then asks for one).</summary>
     public static (string text, DateTime due)? Read(string typed, DateTime now)
     {
@@ -45,7 +82,7 @@ public static partial class ReminderText
 
     static string Rest(string typed, Match m)
     {
-        var s = Regex.Replace(typed.Remove(m.Index, m.Length), @"\s+", " ").Trim(' ', ',', '.', '-');
+        var s = Regex.Replace((m.Success ? typed.Remove(m.Index, m.Length) : typed), @"\s+", " ").Trim(' ', ',', '.', '-');
         s = Regex.Replace(s, @"^remind me( to)?\s*", "", RegexOptions.IgnoreCase);
         return s.Length == 0 ? "Reminder" : char.ToUpper(s[0]) + s[1..];
     }

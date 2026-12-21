@@ -5,7 +5,11 @@ using Microsoft.CSharp.RuntimeBinder;
 
 namespace Driftdock.Sys;
 
-sealed record Found(string Name, string Where, string Target, bool IsApp);
+sealed record Found(string Name, string Where, string Target, bool IsApp)
+{
+    /// <summary>The answer to a typed sum: choosing it copies it.</summary>
+    public string? Answer { get; init; }
+}
 
 /// <summary>Finds apps, recent files and files, using the list Windows Search already keeps. Driftdock's own, faster list is in Files/Index.cs.</summary>
 static class Search
@@ -54,7 +58,9 @@ static class Search
         }
     });
 
-    public static List<Found> Apps(string words) => Rank(_apps, words).Take(5).ToList();
+    /// <summary>The best apps for these words. When they are a sum, its answer comes first.</summary>
+    public static List<Found> Apps(string words) => [.. Sum(words), .. Rank(_apps, words).Take(5)];
+    static IEnumerable<Found> Sum(string words) { if (Sums.Answer(words) is { } a) yield return new($"= {a}", "Enter copies it", "", false) { Answer = a }; }
 
     /// <summary>Best first: the name starts with it, then a word starts with it, then its initials, then it's somewhere inside.</summary>
     internal static IEnumerable<Found> Rank(IEnumerable<Found> all, string words)
