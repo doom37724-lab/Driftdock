@@ -164,3 +164,22 @@ public class UpdateTests : IDisposable
         Assert.Equal(ok, f is not null); Assert.Equal(ok ? 1 : 0, Directory.GetFiles(_d).Length);
     }
 }
+
+public class EndTaskTests
+{
+    /// <summary>A real program that hangs on purpose (its window is never shown, so it takes nothing from you): it stops answering, and End task still ends it.</summary>
+    [Fact] public void EndsAProgramThatHangs()
+    {
+        var ps = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe", "-NoProfile -Command \"Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = 'dd-hang-test'; $null = $f.Handle; Start-Sleep 600\"") { UseShellExecute = false, CreateNoWindow = true })!;
+        try
+        {
+            nint w = 0; for (int i = 0; i < 300 && w == 0; i++) { Thread.Sleep(50); w = Driftdock.Sys.Native.FindWindowW(null, "dd-hang-test"); }
+            Assert.NotEqual(0, w); Assert.Equal(ps.Id, AppWindows.Owner(w));
+            Assert.Equal(1, AppWindows.End([w])); Assert.True(ps.WaitForExit(5000));
+        }
+        finally { if (!ps.HasExited) ps.Kill(); }
+    }
+    [Theory] [InlineData("explorer")] [InlineData("driftdock")] [InlineData("applicationframehost")] [InlineData("")]
+    public void NeverEndsWindowsOwnParts(string name) => Assert.True(AppWindows.Kept(name));
+    [Fact] public void LeavesExplorerAlone() { var w = Driftdock.Sys.Native.FindWindowW("Shell_TrayWnd", null); Assert.Equal(0, AppWindows.End([w])); }
+}

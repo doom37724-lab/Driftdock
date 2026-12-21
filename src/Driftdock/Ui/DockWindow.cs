@@ -152,6 +152,8 @@ sealed class DockWindow : GlassWindow
             m.Items.Add(Make.Item(it.Windows.Count > 0 ? "Open another" : "Open", () => _app.Launch(it.Target)));
             m.Items.Add(Make.Item(it.Pinned ? "Remove from dock" : "Keep in dock", () => _app.Pin(it.Target, !it.Pinned)));
             if (it.Windows.Count > 0) m.Items.Add(Make.Item(it.Windows.Count > 1 ? "Close all windows" : "Close", () => it.Windows.ForEach(AppWindows.Close)));
+            // for a program that hangs or won't close: the same as "End task" in Windows
+            if (it.Windows.Count > 0 && !AppWindows.Kept(AppWindows.NameOf(it.Windows[0]))) m.Items.Add(Make.Item("End task", () => AppWindows.End(it.Windows.ToList())));
         }
         // a menu only closes on a click elsewhere when its window has the keyboard
         Native.SetForegroundWindow(Handle); it.Menu = m; m.IsOpen = true;

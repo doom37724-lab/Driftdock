@@ -98,6 +98,43 @@ static class AppWindows
     /// <summary>Like clicking the X: the app can still ask about unsaved work.</summary>
     public static void Close(nint h) => Native.PostMessageW(h, 0x0112, 0xF060, 0);
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool EnumChildWindows(nint h, Native.EnumProc p, nint l);
+    /// <summary>The program behind a window. Store apps live in a frame of Windows': then it's the app inside that frame.</summary>
+    internal static int Owner(nint h)
+    {
+        Native.GetWindowThreadProcessId(h, out var pid); int own = (int)pid;
+        if (Name(own) != "applicationframehost") return own;
+        EnumChildWindows(h, (c, _) => { Native.GetWindowThreadProcessId(c, out var p); if ((int)p != own) { own = (int)p; return false; } return true; }, 0);
+        return own == (int)pid ? 0 : own;   // never the frame itself: it holds every Store app
+    }
+    internal static string NameOf(nint window) => Owner(window) is var p && p != 0 ? Name(p) : "";
+    static string Name(int pid) { try { using var p = System.Diagnostics.Process.GetProcessById(pid); return p.ProcessName.ToLowerInvariant(); } catch (ArgumentException) { return ""; } catch (InvalidOperationException) { return ""; } }
+    /// <summary>Programs that must never be ended from the dock.</summary>
+    internal static bool Kept(string name) => name is "" or "explorer" or "driftdock" or "driftdockguard" or "driftdockfiles" or "csrss" or "winlogon" or "dwm" or "applicationframehost" or "searchhost" or "startmenuexperiencehost" or "shellexperiencehost" or "textinputhost";
+
+    /// <summary>
+    /// Like "End task" in Windows: the program stops at once, also when it hangs. Unsaved work is lost.
+    /// A program that runs as administrator can only be ended by one, so Windows asks for that.
+    /// </summary>
+    /// <returns>How many programs were ended or handed to Windows</returns>
+    public static int End(IEnumerable<nint> windows)
+    {
+        int done = 0;
+        foreach (var pid in windows.Select(Owner).Where(p => p != 0 && p != Environment.ProcessId).Distinct().ToList())
+        {
+            if (Kept(Name(pid))) continue;
+            try { using var p = System.Diagnostics.Process.GetProcessById(pid); p.Kill(); done++; }
+            catch (ArgumentException) { done++; }   // it ended by itself just now
+            catch (System.ComponentModel.Win32Exception)
+            {
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("taskkill.exe", $"/pid {pid} /f") { UseShellExecute = true, Verb = "runas", WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden })?.Dispose(); done++; }
+                catch (System.ComponentModel.Win32Exception ex) { Log.Write("Ending a program as administrator was not allowed", ex); }
+            }
+            catch (InvalidOperationException) { done++; }
+        }
+        return done;
+    }
+
     public static void Start(string target)
     {
         Native.AllowSetForegroundWindow(-1);   // the new app may put itself in front, over a full-screen game too
