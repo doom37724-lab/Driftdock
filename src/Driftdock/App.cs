@@ -48,10 +48,10 @@ sealed class App : Application
             return;
         }   // already running: ask that one to open its pill
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write("Driftdock can't go on", e.ExceptionObject as Exception);
-        using var leaving = Comeback.Flag(Environment.ProcessId);   // the guard looks at this flag once Driftdock is gone
-        var app = new App { _leaving = leaving, _back = Comeback.Times(args) };
+        _leaving = Comeback.Flag(Environment.ProcessId);   // the guard looks at this flag once Driftdock is gone, so it is never let go of here
+        var app = new App { _back = Comeback.Times(args) };
         var wait = ThreadPool.RegisterWaitForSingleObject(open, (_, _) => app.Dispatcher.BeginInvoke(() => { if (Quiet && Environment.GetEnvironmentVariable("DRIFTDOCK_ONLYSTART") == "1") app.ToggleStart(false); else if (Quiet && app._start is { IsOpen: true } s) { s.Close(false); app.OpenSettings(); } else if (Quiet) app.Pill?.NextPicture(); else app.Pill?.Open(); }), null, -1, false);
-        var end = ThreadPool.RegisterWaitForSingleObject(quit, (_, _) => app.Dispatcher.BeginInvoke(() => app.Leave("the installer, or Driftdock.exe --quit, asked for it")), null, -1, true);
+        var end = ThreadPool.RegisterWaitForSingleObject(quit, (_, _) => { _leaving.Set(); app.Dispatcher.BeginInvoke(() => app.Leave("the installer, or Driftdock.exe --quit, asked for it")); }, null, -1, true);   // the flag at once: if Driftdock hangs, ending it now is on purpose too
         app.Run(); wait.Unregister(null); end.Unregister(null);
     }
 
@@ -85,9 +85,9 @@ sealed class App : Application
 
     void Preference(object s, UserPreferenceChangedEventArgs e) { if (e.Category is UserPreferenceCategory.Desktop or UserPreferenceCategory.General or UserPreferenceCategory.Color) Dispatcher.BeginInvoke(() => { if (DateTime.UtcNow - _coloursAt > TimeSpan.FromSeconds(3)) Colours(); }); }
 
-    EventWaitHandle? _leaving; int _back; string _why = "it closed itself";
+    static EventWaitHandle? _leaving; int _back; string _why = "it closed itself";
     /// <summary>Closes Driftdock on purpose. The guard then leaves it closed.</summary>
-    public void Leave(string why) { _why = why; Shutdown(); }
+    public void Leave(string why) { _why = why; _leaving?.Set(); Shutdown(); }
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e) { _why = "Windows was signing out or shutting down"; base.OnSessionEnding(e); }
 
     protected override void OnExit(ExitEventArgs e)
@@ -184,7 +184,7 @@ sealed class App : Application
         Pill.Shown = show; Pill.Tuck(f == Front.Maximized && Store.Now.TuckOverMaximized);
         if (_dock is not null) { _dock.Shown = show && !_peek; _dock.Tuck(f == Front.Maximized && Store.Now.DockTuck); }
         if (back) Soon();
-        bool hide = HideBar; if (hide != _hid) { _hid = hide; if (!hide) { _guardFails = 0; Taskbar.Afresh(); } }
+        bool hide = HideBar; if (hide != _hid) { _hid = hide; _guardFails = 0; Taskbar.Afresh(); Strip(); }
         bool guarded = (hide || WantsGuard) && Guarded();   // with the taskbar in sight too: the guard also opens Driftdock again
         if (_peek || !hide) { if (!Quiet) Taskbar.Show(_peek && hide); }
         else if (guarded) Taskbar.Hide();

@@ -13,33 +13,43 @@ if (args.Length > 0 && int.TryParse(args[0], out var id))
     try
     {
         using var app = Process.GetProcessById(id); _ = app.SafeHandle;   // held, so its last number can still be read afterwards
+        using var watched = Comeback.Watched(id); watched.Set();
         var began = app.StartTime; app.WaitForExit(); var ran = DateTime.Now - began;
-        bool onPurpose = flag.WaitOne(0), signingOut = Native.GetSystemMetrics(0x2000) != 0;
-        next = Comeback.Next(onPurpose, signingOut, ran, Comeback.Times(args));
-        if (!onPurpose)
-        {
-            int? code = null; try { code = app.ExitCode; } catch (InvalidOperationException) { }
-            why = $"Driftdock was ended after {Comeback.Words(ran)}: {(signingOut ? "Windows was signing out or shutting down" : Comeback.Meaning(code))}{(code is { } c ? $" (0x{c:X8})" : "")}. {Memory()}";
-        }
+        bool onPurpose = flag.WaitOne(0);
+        next = Comeback.Next(onPurpose, SigningOut(), ran, Comeback.Times(args));
+        if (!onPurpose) why = Ended(app, ran);
     }
-    catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }   // gone already: only the taskbar matters
+    // Gone already, before this guard could look. That can also be a normal Quit, so only the taskbar matters.
+    catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
 }
 for (int i = 0; i < 10; i++) { Taskbar.Show(); Thread.Sleep(200); if (Taskbar.Visible) break; }
-if (why.Length == 0) return;
-if (next is { } n)
+while (why.Length > 0)
+{
+    if (next is not { } n) { Log.Closed(SigningOut() ? why : $"{why} That was {Comeback.Most + 1} times in a row, so it stays closed."); return; }
     try
     {
         var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "Driftdock.exe")) { UseShellExecute = false }; start.ArgumentList.Add(Comeback.Word); start.ArgumentList.Add(n.ToString());
-        using var again = Process.Start(start); why += " Opened again.";
+        using var again = Process.Start(start)!; using var flag = Comeback.Flag(again.Id); using var watched = Comeback.Watched(again.Id);
+        Log.Closed(why + " Opened again."); why = "";
+        // Stay until the new one has a guard of its own. If it ends before that, it counts as one more time.
+        var time = Stopwatch.StartNew();
+        while (time.Elapsed < TimeSpan.FromSeconds(30) && !watched.WaitOne(200))
+        {
+            if (!again.HasExited) continue;
+            if (flag.WaitOne(0) || again.ExitCode == 0) return;   // asked to quit, or somebody had opened Driftdock already
+            next = Comeback.Next(false, SigningOut(), time.Elapsed, n); why = Ended(again, time.Elapsed); Thread.Sleep(2000); break;
+        }
     }
-    catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or FileNotFoundException) { why += $" It could not be opened again: {ex.Message}"; }
-else if (Native.GetSystemMetrics(0x2000) == 0) why += $" That was {Comeback.Most + 1} times in a row, so it stays closed.";
-Log.Closed(why);
+    catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or FileNotFoundException or InvalidOperationException) { Log.Closed($"{why} It could not be opened again: {ex.Message}".Trim()); return; }
+}
 
-static string Memory()
+static bool SigningOut() => Native.GetSystemMetrics(0x2000) != 0;
+static string Ended(Process p, TimeSpan ran)
 {
+    int? code = null; try { code = p.ExitCode; } catch (InvalidOperationException) { }
     var m = new Room.Status { Size = Marshal.SizeOf<Room.Status>() };
-    return Room.GlobalMemoryStatusEx(ref m) ? $"Free memory: {m.Free / 1e9:0.0} GB, {m.FreeWithPageFile / 1e9:0.0} GB with the page file." : "";
+    return $"Driftdock was ended after {Comeback.Words(ran)}: {(SigningOut() ? "Windows was signing out or shutting down" : Comeback.Meaning(code))}{(code is { } c ? $" (0x{c:X8})" : "")}."
+        + (Room.GlobalMemoryStatusEx(ref m) ? $" Free memory: {m.Free / 1e9:0.0} GB, {m.FreeWithPageFile / 1e9:0.0} GB with the page file." : "");
 }
 static class Room
 {

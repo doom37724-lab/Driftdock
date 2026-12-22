@@ -15,6 +15,9 @@ static class Comeback
     /// <summary>Driftdock keeps this flag for as long as it runs, so the guard can't miss it.</summary>
     public static EventWaitHandle Flag(int id) => new(false, EventResetMode.ManualReset, $@"Local\Driftdock.Leaving.{id}");
 
+    /// <summary>Raised by a guard once it watches that Driftdock. The guard that opened it can then go.</summary>
+    public static EventWaitHandle Watched(int id) => new(false, EventResetMode.ManualReset, $@"Local\Driftdock.Watched.{id}");
+
     /// <summary>The number to give the next one, or null when Driftdock should stay closed.</summary>
     public static int? Next(bool onPurpose, bool signingOut, TimeSpan ran, int times)
     {
