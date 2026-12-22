@@ -2,6 +2,12 @@
 
 Every version on GitHub is listed here, newest first. Downloads are on the [Releases page](https://github.com/doom37724-lab/Driftdock/releases).
 
+## 0.4.1
+
+### Added
+- **Driftdock comes back by itself** when it crashes or another program ends it. After three times in a row it stays closed. Quit Driftdock in Settings still closes it for good.
+- A note of every time Driftdock closed, and why: `closed.log` in `%LOCALAPPDATA%\Driftdock`. It stays on your PC.
+
 ## 0.4.0
 
 ### Added

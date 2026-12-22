@@ -41,14 +41,17 @@ sealed class App : Application
         bool leave = args.Contains("--quit"); if (leave) FilesApp.CloseAll();   // the installer asks this before it replaces the files
         if (!first || leave)
         {
+            if (!leave && args.Contains(Comeback.Word)) return;   // someone opened Driftdock before the guard did: nothing to do
             if (!first) { Native.AllowSetForegroundWindow(-1); (leave ? quit : open).Set(); }
             for (int i = 0; leave && i < 60 && FilesApp.Running; i++) Thread.Sleep(200);
             if (leave) FilesApp.Stay();   // a long copy goes on, and the file window can be opened again
             return;
         }   // already running: ask that one to open its pill
-        var app = new App();
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write("Driftdock can't go on", e.ExceptionObject as Exception);
+        using var leaving = Comeback.Flag(Environment.ProcessId);   // the guard looks at this flag once Driftdock is gone
+        var app = new App { _leaving = leaving, _back = Comeback.Times(args) };
         var wait = ThreadPool.RegisterWaitForSingleObject(open, (_, _) => app.Dispatcher.BeginInvoke(() => { if (Quiet && Environment.GetEnvironmentVariable("DRIFTDOCK_ONLYSTART") == "1") app.ToggleStart(false); else if (Quiet && app._start is { IsOpen: true } s) { s.Close(false); app.OpenSettings(); } else if (Quiet) app.Pill?.NextPicture(); else app.Pill?.Open(); }), null, -1, false);
-        var end = ThreadPool.RegisterWaitForSingleObject(quit, (_, _) => app.Dispatcher.BeginInvoke(app.Shutdown), null, -1, true);
+        var end = ThreadPool.RegisterWaitForSingleObject(quit, (_, _) => app.Dispatcher.BeginInvoke(() => app.Leave("the installer, or Driftdock.exe --quit, asked for it")), null, -1, true);
         app.Run(); wait.Unregister(null); end.Unregister(null);
     }
 
@@ -82,8 +85,14 @@ sealed class App : Application
 
     void Preference(object s, UserPreferenceChangedEventArgs e) { if (e.Category is UserPreferenceCategory.Desktop or UserPreferenceCategory.General or UserPreferenceCategory.Color) Dispatcher.BeginInvoke(() => { if (DateTime.UtcNow - _coloursAt > TimeSpan.FromSeconds(3)) Colours(); }); }
 
+    EventWaitHandle? _leaving; int _back; string _why = "it closed itself";
+    /// <summary>Closes Driftdock on purpose. The guard then leaves it closed.</summary>
+    public void Leave(string why) { _why = why; Shutdown(); }
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e) { _why = "Windows was signing out or shutting down"; base.OnSessionEnding(e); }
+
     protected override void OnExit(ExitEventArgs e)
     {
+        _leaving?.Set(); Log.Closed($"Driftdock closed: {_why}.");
         _tick.Stop(); SystemEvents.UserPreferenceChanged -= Preference;
         foreach (var h in _hooks) Native.UnhookWinEvent(h);
         if (!Quiet) Taskbar.Show();   // and the guard does it again
@@ -175,12 +184,16 @@ sealed class App : Application
         Pill.Shown = show; Pill.Tuck(f == Front.Maximized && Store.Now.TuckOverMaximized);
         if (_dock is not null) { _dock.Shown = show && !_peek; _dock.Tuck(f == Front.Maximized && Store.Now.DockTuck); }
         if (back) Soon();
-        if (!HideBar) { _guardFails = 0; Taskbar.Afresh(); }
-        if (_peek || !HideBar) { if (!Quiet) Taskbar.Show(_peek && HideBar); }
-        else if (Guarded()) Taskbar.Hide();
+        bool hide = HideBar; if (hide != _hid) { _hid = hide; if (!hide) { _guardFails = 0; Taskbar.Afresh(); } }
+        bool guarded = (hide || WantsGuard) && Guarded();   // with the taskbar in sight too: the guard also opens Driftdock again
+        if (_peek || !hide) { if (!Quiet) Taskbar.Show(_peek && hide); }
+        else if (guarded) Taskbar.Hide();
         else Taskbar.Show();
     }
 
+    bool _hid;
+    /// <summary>A test copy has no guard while the taskbar is in sight, unless the test asks for one.</summary>
+    static readonly bool WantsGuard = !Quiet && !Test || Environment.GetEnvironmentVariable("DRIFTDOCK_GUARD") == "1";
     /// <summary>True when the guard is running, so it's safe to hide the taskbar.</summary>
     bool Guarded()
     {
@@ -193,7 +206,7 @@ sealed class App : Application
             if (_guardFails >= 3) { Log.Write("The taskbar guard keeps ending, so the taskbar stays", null); Strip(); return false; }
         }
         _guardTried = DateTime.UtcNow; _guard?.Dispose(); _guard = null;
-        try { _guard = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "DriftdockGuard.exe"), Environment.ProcessId.ToString()) { UseShellExecute = false }); }
+        try { _guard = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "DriftdockGuard.exe"), $"{Environment.ProcessId} {Comeback.Word} {_back}") { UseShellExecute = false }); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or FileNotFoundException) { Log.Write("The taskbar guard did not start, so the taskbar stays", ex); if (++_guardFails >= 3) Strip(); }
         return _guard is not null;
     }

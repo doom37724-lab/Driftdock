@@ -38,7 +38,7 @@ sealed class SettingsWindow : Window
         Switch("Look for updates once a day", "Asks GitHub for the newest version number. Nothing about you or your PC is sent.", s.DailyUpdateCheck, v => app.Store.Set(x => x with { DailyUpdateCheck = v }));
         _check = Make.Button(Make.Text("Check now", 13), "Check for updates now", Check, false); _check.Background = Make.Brush("Hover"); _check.Padding = new(14, 8, 14, 8);
         Row($"Driftdock {Updates.Mine}", null, _check, _news); _news.TextWrapping = TextWrapping.Wrap; _news.Text = "Press Check now to see if there is a newer one.";
-        var quit = Make.Button(Make.Text("Quit Driftdock", 13), "Quit Driftdock", app.Shutdown, false); quit.Background = Make.Brush("Hover"); quit.Padding = new(14, 8, 14, 8); quit.HorizontalAlignment = HorizontalAlignment.Left; quit.Margin = new(0, 22, 0, 0); _rows.Children.Add(quit);
+        var quit = Make.Button(Make.Text("Quit Driftdock", 13), "Quit Driftdock", () => app.Leave("Quit Driftdock in Settings"), false); quit.Background = Make.Brush("Hover"); quit.Padding = new(14, 8, 14, 8); quit.HorizontalAlignment = HorizontalAlignment.Left; quit.Margin = new(0, 22, 0, 0); _rows.Children.Add(quit);
         Content = new ScrollViewer { Content = _rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
         if (app.NewVersion is { } r) Newer(r);
     }
@@ -109,7 +109,7 @@ sealed class SettingsWindow : Window
         FilesApp.CloseAll(); for (int i = 0; i < 100 && FilesApp.Running; i++) { _news.Text = "Waiting for the file window to close..."; await Task.Delay(200); }
         if (FilesApp.Running) { FilesApp.Stay(); _news.Text = "The file window is still busy. Try again when it's done."; return; }
         _news.Text = "Installing. Driftdock closes for a moment and opens again.";
-        try { Process.Start(new ProcessStartInfo(f, "/SILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE") { UseShellExecute = true })?.Dispose(); _app.Shutdown(); }
+        try { Process.Start(new ProcessStartInfo(f, "/SILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE") { UseShellExecute = true })?.Dispose(); _app.Leave("to install an update"); }
         catch (System.ComponentModel.Win32Exception ex) { Log.Write("The installer did not start", ex); _news.Text = "Windows would not start the installer. Nothing changed."; }
     }
 }

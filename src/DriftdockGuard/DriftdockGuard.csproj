@@ -9,6 +9,6 @@
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\Driftdock\System\Native.cs;..\Driftdock\System\Taskbar.cs" />
+    <Compile Include="..\Driftdock\System\Native.cs;..\Driftdock\System\Taskbar.cs;..\Driftdock\System\Log.cs;..\Driftdock\System\Comeback.cs" />
   </ItemGroup>
 </Project>

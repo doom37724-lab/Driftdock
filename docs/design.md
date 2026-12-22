@@ -23,6 +23,7 @@ For the owner first, friends later. It has to look good on video, feel quick, an
 
 ## Taskbar safety
 - DriftdockGuard.exe is a separate program. It writes down how the taskbar was, waits for Driftdock to end for any reason, and puts it back.
+- When Driftdock did not close on purpose, the guard opens it again: at most 3 times in a row, counted from new once it has run for 10 minutes. Every closing and its reason goes in closed.log, next to the settings.
 - Driftdock restarts the guard if the guard dies. If there is no guard, the taskbar is never hidden.
 - "Bring back my taskbar" is in the Start menu as a last resort.
 

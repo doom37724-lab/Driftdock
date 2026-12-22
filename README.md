@@ -25,7 +25,7 @@ It shows the song that's playing, or the time. Click it, or press **Ctrl + Alt +
 
 Your pinned and open apps. Click to open, switch or minimize, middle-click for another window, right-click for more. It takes the place of the Windows taskbar (you can switch that off), and the small arrow shows the real one for a moment. Maximized windows fill the whole screen and the dock floats on top. If it covers something, Settings can make it slide away instead.
 
-**Your taskbar always comes back.** A tiny separate helper waits in the background and shows it again if Driftdock closes or crashes. There's also **Bring back my taskbar** in the Start menu.
+**Your taskbar always comes back.** A tiny separate helper waits in the background and shows it again if Driftdock closes or crashes. After a crash it also opens Driftdock again and writes down why it closed. There's also **Bring back my taskbar** in the Start menu.
 
 ## Start
 Driftdock has its own Start menu, in the same glass: search, your pinned apps, recent files, all apps, and the power button. It opens from the dock and with the Windows key. Right-click an app to pin it. You can go back to Windows' own Start menu in Settings.

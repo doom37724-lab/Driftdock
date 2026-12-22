@@ -46,8 +46,7 @@ public sealed record Settings
 /// <summary>Settings and reminders in one small file. Written to a side file first, so a crash can't leave half a file.</summary>
 public sealed class Store
 {
-    public static string Folder { get; } = Environment.GetEnvironmentVariable("DRIFTDOCK_DATA") is { Length: > 0 } test ? test
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Driftdock");
+    public static string Folder => Log.Folder;
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
 
     readonly string _file;
@@ -87,25 +86,5 @@ public sealed class Store
                 catch (Exception ex) when (i < 10 && (ex is IOException || ex is UnauthorizedAccessException)) { Thread.Sleep(15); }   // a backup or virus scanner has it open for a moment
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Write("Could not save settings", ex); }
-    }
-}
-
-/// <summary>A short error log on this PC only. Holds what went wrong, never clipboard text or file names.</summary>
-public static class Log
-{
-    static readonly object Gate = new();
-    public static void Write(string what, Exception? ex = null)
-    {
-        try
-        {
-            lock (Gate)
-            {
-                Directory.CreateDirectory(Store.Folder);
-                var f = Path.Combine(Store.Folder, "errors.log");
-                if (File.Exists(f) && new FileInfo(f).Length > 200_000) File.Move(f, f + ".old", true);
-                File.AppendAllText(f, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {what}{(ex is null ? "" : $": {ex.GetType().Name} 0x{ex.HResult:X8}\n{ex.StackTrace}")}\n");
-            }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 }
