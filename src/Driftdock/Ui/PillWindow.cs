@@ -12,7 +12,7 @@ sealed class PillWindow : GlassWindow
 {
     enum Look { Tucked, Small, Note, Open }
     /// <summary>Where the pages are, for buttons elsewhere that open one.</summary>
-    public const int QuickTab = 4;
+    public const int QuickTab = 4, WeatherTab = 5;
     const double W = 660, H = 460, PanelW = 600, Gap = 8;
     readonly App _app; readonly Tab[] _tabs; int _tab; Look _look = Look.Small; bool _tuck, _over; nint _before;
     readonly Grid _small = new() { Height = 34, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, Gap, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, Cursor = Cursors.Hand, Background = Brushes.Transparent };
@@ -23,15 +23,16 @@ sealed class PillWindow : GlassWindow
     readonly ContentControl _page = new() { Focusable = false, Margin = new(20, 50, 20, 12) }; readonly List<(Button b, TextBlock i)> _heads = []; readonly Border _dot = new() { Width = 5, Height = 5, CornerRadius = new(2.5), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 42, 0, 0), RenderTransform = new TranslateTransform() };
     readonly DispatcherTimer _leave = new() { Interval = TimeSpan.FromMilliseconds(700) };
     Reminder? _reminder;
+    readonly BeatBars _bars = new() { Margin = new(10, 0, 0, 0), Visibility = Visibility.Collapsed }; readonly DispatcherTimer _dance = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(50) };
 
     public bool IsOpen => _look == Look.Open;
 
     public PillWindow(App app)
     {
-        _app = app; Title = "Driftdock"; _tabs = [new MusicTab(app), new SearchTab(app), new FilesTab(app), new NotesTab(app), new ControlsTab(app)];
+        _app = app; Title = "Driftdock"; _tabs = [new MusicTab(app), new SearchTab(app), new FilesTab(app), new NotesTab(app), new ControlsTab(app), new WeatherTab(app)];
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(6, 0, 14, 0) };
         _video.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Accent"); _cover.Margin = new(0, 0, 9, 0); _title.MaxWidth = 250;
-        row.Children.Add(_cover); row.Children.Add(_video); row.Children.Add(_title); _small.Children.Add(row); row.SizeChanged += (_, _) => { if (_look == Look.Small) Show(Look.Small, 220); };   // always as wide as its words
+        row.Children.Add(_cover); row.Children.Add(_video); row.Children.Add(_title); row.Children.Add(_bars); _small.Children.Add(row); row.SizeChanged += (_, _) => { if (_look == Look.Small) Show(Look.Small, 220); };   // always as wide as its words
         _small.MouseLeftButtonUp += (_, _) => Open();
         System.Windows.Automation.AutomationProperties.SetName(_small, "Open Driftdock");
 
@@ -53,6 +54,7 @@ sealed class PillWindow : GlassWindow
         Deactivated += (_, _) => CloseUp(false);
         PreviewKeyDown += Keys;
         PreviewTextInput += (_, e) => { if (IsOpen && System.Windows.Input.Keyboard.FocusedElement is not TextBox && !string.IsNullOrWhiteSpace(e.Text) && !char.IsControl(e.Text[0])) { Go(1); var b = _tabs[1].Box!; b.Text = e.Text; b.CaretIndex = b.Text.Length; b.Focus(); e.Handled = true; } };
+        _dance.Tick += (_, _) => { if (Dancing) _bars.Step(); else _dance.Stop(); };
         app.Media.Changed += Words; app.Store.Changed += Words;
     }
 
@@ -63,13 +65,21 @@ sealed class PillWindow : GlassWindow
     /// <summary>A maximized window is in front: get small, so its tabs and title stay free.</summary>
     public void Tuck(bool on) { if (_tuck == on) return; _tuck = on; if (_look is Look.Tucked or Look.Small) Show(Rest, 260); }
 
+    bool Song => _app.Media.Now is { Playing: true } s && s.Title.Length > 0;
+    bool Dancing => Song && _app.Store.Now.MusicBars && _look == Look.Small && Shown;
+    /// <summary>Starts the little bars when a song plays and they can be seen. They stop by themselves.</summary>
+    public void Dance() { if (Dancing != _dance.IsEnabled) _dance.IsEnabled = Dancing; }
+    /// <summary>The open page became taller or shorter.</summary>
+    public void Fit() { if (IsOpen && _tabs[_tab].Height is var h && Math.Abs(h - VisibleShape.Height) > .5) Show(Look.Open, 220); }
+
     string _said = "";
     /// <summary>The song, or the time when nothing plays.</summary>
     public void Words()
     {
-        var s = _app.Media.Now; bool song = s is { Playing: true } && s.Title.Length > 0;
+        var s = _app.Media.Now; bool song = Song;
         _title.Text = song ? s!.Title : DateTime.Now.ToShortTimeString();
         _cover.Visibility = song ? Visibility.Visible : Visibility.Collapsed; if (song) Make.Fill(_cover, _app.Media.Cover);
+        _bars.Visibility = song && _app.Store.Now.MusicBars ? Visibility.Visible : Visibility.Collapsed; Dance();
         _video.Visibility = _app.Store.Now.VideoMode ? Visibility.Visible : Visibility.Collapsed;
         ((StackPanel)_small.Children[0]).Margin = new(song ? 6 : 18, 0, song ? 14 : 18, 0);
         var now = _title.Text + song + _app.Store.Now.VideoMode; if (now == _said) return; _said = now;
@@ -132,7 +142,7 @@ sealed class PillWindow : GlassWindow
         bool ctrl = (System.Windows.Input.Keyboard.Modifiers & ModifierKeys.Control) != 0, shift = (System.Windows.Input.Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         if (e.Key == Key.Escape) { CloseUp(true); e.Handled = true; }
         else if (ctrl && e.Key == Key.Tab) { Go((_tab + (shift ? _tabs.Length - 1 : 1)) % _tabs.Length); e.Handled = true; }
-        else if (ctrl && e.Key is >= Key.D1 and <= Key.D5) { Go(e.Key - Key.D1); e.Handled = true; }
+        else if (ctrl && e.Key is >= Key.D1 and <= Key.D6) { Go(e.Key - Key.D1); e.Handled = true; }
     }
 
     /// <summary>A reminder is due. It shows itself without taking the keyboard, and stays until it's answered.</summary>

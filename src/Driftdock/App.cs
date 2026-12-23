@@ -21,7 +21,7 @@ sealed class App : Application
     static readonly bool Demo = Quiet && Environment.GetEnvironmentVariable("DRIFTDOCK_DEMO") == "1";
     static string Tag => Test ? "Driftdock.Test" : "Driftdock.SingleInstance";
 
-    public Store Store { get; } = new(); public Clips Clips { get; } = new(); public Media Media { get; } public Updates Updates { get; } = new(); public Links Links { get; } = new();
+    public Store Store { get; } = new(); public Clips Clips { get; } = new(); public Media Media { get; } public Updates Updates { get; } = new(); public Links Links { get; } = new(); public Weather Weather { get; } = new(null, Test);
     public PillWindow Pill { get; private set; } = null!; public Release? NewVersion { get; private set; }
     DockWindow? _dock; nint _dockH; SettingsWindow? _settings; readonly Files.Keeper _keeper = new(); Front _front; int _seconds; Process? _guard; DateTime _guardTried; int _guardFails;
     readonly DispatcherTimer _tick = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) }, _soon = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(120) };
@@ -68,7 +68,7 @@ sealed class App : Application
         if (!Quiet) SetHotkey(Store.Now.HotkeyMods, Store.Now.HotkeyKey);
         if (Demo) { Media.Pretend(); foreach (var t in new[] { "https://github.com/doom37724-lab/Driftdock", "Pick up bread, milk and a birthday card", "#F05C62" }) Clips.Add(new(t, null, null, DateTime.Now)); }
         Links.Changed += () => Dispatcher.BeginInvoke(() => _dock?.Minute());
-        PinFiles(); Apply(); Store.Changed += Apply; Links.Start(); if (!Demo) Media.Start(); Colours();
+        Weather.Changed += () => _dock?.Sky(); PinFiles(); Apply(); Store.Changed += Apply; Links.Start(); if (!Demo) Media.Start(); Colours();
         _ = Search.LoadApps().ContinueWith(_ => Dispatcher.BeginInvoke(Soon));   // gives the dock its app names
         _onEvent = (_, ev, h, obj, child, _, _) =>
         {
@@ -121,7 +121,8 @@ sealed class App : Application
             Soon();
         }
         else if (!s.DockOn && _dock is not null) { _dock.Close(); _dock = null; }
-        Strip(); if (_scheme == default || (s.Colours, s.ColourLeft, s.ColourRight) != _coloursUsed) Colours(); Look();
+        Search.Favourites = s.VideoMode ? [] : s.Sites;
+        _dock?.Sky(); Strip(); if (_scheme == default || (s.Colours, s.ColourLeft, s.ColourRight) != _coloursUsed) Colours(); Look();
     }
     (Look, string, string) _coloursUsed;
     bool HideBar => Store.Now is { DockOn: true, HideTaskbar: true } && !Quiet;
@@ -220,7 +221,7 @@ sealed class App : Application
             Native.GetCursorPos(out var p);   // stay while the mouse is down there or one of its menus is open
             if (p.Y < Native.GetSystemMetrics(1) - 420 || Native.Class(Native.GetForegroundWindow()) is not ("Shell_TrayWnd" or "TopLevelWindowForOverflowXamlIsland" or "XamlExplorerHostIslandWindow") && p.Y < Native.GetSystemMetrics(1) - 60) _peek = false;
         }
-        Look(); if (++_seconds % 3 == 0) KeepList(); if (_seconds is 6 or 20 && Store.Now is { OwnStart: true, DockOn: true }) { MakeStart(); _start!.Warm(); }   // ready before it is first needed
+        Look(); Pill.Dance(); if (_front != Front.FullScreen) WeatherSoon(); if (++_seconds % 3 == 0) KeepList(); if (_seconds is 6 or 20 && Store.Now is { OwnStart: true, DockOn: true }) { MakeStart(); _start!.Warm(); }   // ready before it is first needed
         var n = DateTime.Now;
         // the colours are read again every minute: live wallpapers change without telling anyone
         if (n.Minute != _minute) { _minute = n.Minute; Pill.Words(); _dock?.Minute(); if (Pill.Shown && DateTime.UtcNow - _coloursAt > TimeSpan.FromSeconds(50)) Colours(); DailyCheck(); }
@@ -270,6 +271,10 @@ sealed class App : Application
     }
     public const int MostKept = 10, LongestKept = 5000;
     public void Keep(string text, bool on) => Store.Set(s => { var k = s.Kept.Where(x => x != text).ToList(); if (on && k.Count < MostKept && text.Length <= LongestKept) k.Insert(0, text); return s with { Kept = k }; });
+    /// <summary>Asks for the weather when it's time to, and only when a place was chosen.</summary>
+    public void WeatherSoon() => Weather.Look(Store.Now.Weather);
+    /// <summary>Keeps a website as a favourite, or lets it go.</summary>
+    public void Favourite(Site w, bool on) => Store.Set(s => { var l = s.Sites.Where(x => !Sites.Same(x, w)).ToList(); if (on && l.Count < Sites.Most) l.Add(w); return s with { Sites = l }; });
     public void RemoveReminder(Guid id) => Store.Set(s => s with { Reminders = s.Reminders.Where(r => r.Id != id).ToList() });
 
     public List<Pin> Pins { get { if (Store.Now.Pins is null) Store.Set(s => s with { Pins = FirstPins.Read() }); return Store.Now.Pins!; } }

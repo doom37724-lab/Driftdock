@@ -8,15 +8,16 @@
 ![The open pill with the music tab](docs/screenshots/music.png)
 
 ## The pill
-It shows the song that's playing, or the time. Click it, or press **Ctrl + Alt + Space**, and it opens into five tabs:
+It shows the song that's playing, or the time. Click it, or press **Ctrl + Alt + Space**, and it opens into six tabs:
 
 | | |
 |---|---|
-| **Music** | Cover, title, play, pause and skip, volume, and a wavy line that shows how far the song is. Works with Spotify and any other player Windows knows about. |
-| **Search** | Type to find and open apps and files. Your recent files are there before you type. Type a sum, like *12\*4.5* or *20% of 80*, and Enter copies the answer. |
+| **Music** | Cover, title, play, pause and skip, volume, and a wavy line that shows how far the song is, and the volume of each app. Works with Spotify and any other player Windows knows about. |
+| **Search** | Type to find and open apps and files. Your recent files are there before you type. Type a sum, like *12\*4.5* or *20% of 80*, and Enter copies the answer. Type a website, like *twitch.tv*, and keep it with the star. |
 | **Files** | The newest things in Downloads, Desktop, Documents and Videos. Click to open, or drag them out. |
 | **Clipboard and reminders** | The last 25 things you copied, one click to copy again, and a pin for texts you want to keep. Type reminders in plain words: *pizza in 12 min*, *call mum at 6pm*, *bins every monday at 18:00*. |
-| **Quick controls** | Bluetooth, Wi-Fi, volume, microphone, speakers, screenshot, lock, sleep and video mode. |
+| **Quick controls** | Bluetooth, Wi-Fi, volume, brightness, microphone, speakers, screenshot, lock, sleep and video mode. |
+| **Weather** | Type your ZIP code or town: today, the next five days, and the temperature on the dock. Weather data by [Open-Meteo.com](https://open-meteo.com/). |
 
 ![Clipboard and reminders](docs/screenshots/notes.png)
 
@@ -47,7 +48,7 @@ A file window of its own, next to File Explorer (which stays your default):
 - **Out of the way.** Both bars leave when a game or video is full screen. Over a maximized window the pill shrinks to a thin line.
 - **Video mode** hides your clipboard, files, reminders and window names while you record.
 - **Light.** At rest it used about 0.01% of the processor on the PC it was made on (a 16-core Ryzen 9 5950X) and about 120 MB of memory.
-- **Private.** The list for instant search holds the names, sizes and places of your files. It stays on your PC, takes roughly 80 MB per million files, and is deleted when you switch it off. For the Windows key, Driftdock only checks whether a pressed key is that key; what you type is not kept. Nothing is sent online, except a question to GitHub for the newest version when you press Check now or switch on the daily check. The clipboard list is never saved, except the texts you pin yourself, and skips what password managers mark as private.
+- **Private.** The list for instant search holds the names, sizes and places of your files. It stays on your PC, takes roughly 80 MB per million files, and is deleted when you switch it off. For the Windows key, Driftdock only checks whether a pressed key is that key; what you type is not kept. Nothing is sent online, except a question to GitHub for the newest version when you press Check now or switch on the daily check, and, only if you type a place for the weather, that place to Open-Meteo. The bars in the pill only follow how loud the PC is; the sound is never listened to. The clipboard list is never saved, except the texts you pin yourself, and skips what password managers mark as private.
 
 ![Your own gradient](docs/screenshots/own-colours.png)
 
@@ -65,6 +66,7 @@ A file window of its own, next to File Explorer (which stays your default):
 - It uses your main screen only.
 - It can't show unread counts on icons: Windows gives other apps no dependable way to read them.
 - Tested on one Windows 11 PC so far. Laptops and other screen scales have not been tried.
+- Brightness works on screens that take it over their cable (many monitors do; most laptop screens do not).
 - Reminders wait while something is full screen, and show up right after.
 
 ## Building it yourself

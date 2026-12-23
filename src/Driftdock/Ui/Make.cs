@@ -63,6 +63,32 @@ static class Make
     public static GridLength Star(double n = 1) => new(n, GridUnitType.Star);
 }
 
+/// <summary>Four small bars that move with how loud the PC is.</summary>
+sealed class BeatBars : FrameworkElement
+{
+    static readonly DependencyProperty InkProperty = DependencyProperty.Register("Ink", typeof(Brush), typeof(BeatBars), new FrameworkPropertyMetadata(Brushes.White, FrameworkPropertyMetadataOptions.AffectsRender));
+    readonly Beat _beat = new();
+    public BeatBars() { Width = 18; Height = 16; VerticalAlignment = VerticalAlignment.Center; SetResourceReference(InkProperty, "Fade"); }
+    public void Step() { if (_beat.Next(Mixer.Loud())) InvalidateVisual(); }
+    protected override void OnRender(DrawingContext d)
+    {
+        var ink = (Brush)GetValue(InkProperty);
+        for (int i = 0; i < Beat.Bars; i++) { double h = 3 + (ActualHeight - 3) * _beat.Now[i]; d.DrawRoundedRectangle(ink, null, new(i * 5, (ActualHeight - h) / 2, 3, h), 1.5, 1.5); }
+    }
+}
+
+/// <summary>Does slow work for a slider away from the screen's thread. While one job runs, only the newest value waits.</summary>
+sealed class Latest<T>(Action<T> work)
+{
+    readonly object _gate = new(); T _next = default!; bool _has, _runs;
+    public bool Busy { get { lock (_gate) return _runs; } }
+    public void Do(T v)
+    {
+        lock (_gate) { _next = v; _has = true; if (_runs) return; _runs = true; }
+        Task.Run(() => { while (true) { T now; lock (_gate) { if (!_has) { _runs = false; return; } now = _next; _has = false; } try { work(now); } catch (Exception ex) { Log.Write("Could not set something from a slider", ex); } } });
+    }
+}
+
 /// <summary>The wavy line that shows how far the song is. It waves only while a song plays and the tab is open.</summary>
 sealed class Wave : FrameworkElement
 {

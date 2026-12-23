@@ -25,12 +25,39 @@ abstract class Tab(App app)
 
 sealed class MusicTab(App app) : Tab(app)
 {
-    public override string Glyph => "\uE8D6"; public override string Name => "Music"; public override double Height => 188;
+    public override string Glyph => "\uE8D6"; public override string Name => "Music"; public override double Height => 188 + (_rows.Count == 0 ? 0 : 34 + 38 * Math.Min(5, _rows.Count));
     readonly Border _cover = Make.Picture(88, 14, null);
     readonly TextBlock _note = Make.Icon("\uE8D6", 30, "Faint"), _title = Make.Text("", 16, bold: true), _artist = Make.Text("", 13, "Accent"), _at = Make.Text("", 11.5, "Soft"), _left = Make.Text("", 11.5, "Soft"), _play = Make.Icon("\uE768", 24), _speaker = Make.Icon("\uE767", 14, "Soft");
     readonly Wave _wave = new(); readonly Slider _volume = new() { Maximum = 1, LargeChange = .05, SmallChange = .02, Width = 118 };
     readonly DispatcherTimer _beat = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(40) }, _slow = new() { Interval = TimeSpan.FromMilliseconds(700) };
     StackPanel _buttons = null!; bool _reading;
+    readonly StackPanel _mix = new(), _apps = new(); readonly List<(string key, Slider bar, TextBlock level, TextBlock mute, Button b, Latest<float> set)> _rows = []; bool _asking, _on;
+
+    /// <summary>One line per app that can make sound: its picture, name, volume and mute.</summary>
+    void Row(AppSound a)
+    {
+        var g = Make.Columns(new(30), new(150), Make.Star(), new(44), GridLength.Auto); g.Height = 34; g.Margin = new(4, 2, 4, 2);
+        if (a.Key.Length > 0) { var pic = Make.Image(null, 20); pic.HorizontalAlignment = HorizontalAlignment.Left; Load(pic, a.Key); g.Children.Add(pic.At(0, 0)); } else { var i = Make.Icon("\uE7F5", 16, "Soft"); i.HorizontalAlignment = HorizontalAlignment.Left; g.Children.Add(i.At(0, 0)); }
+        var name = Make.Text(a.Name, 13); name.Margin = new(0, 0, 10, 0); g.Children.Add(name.At(0, 1));
+        var bar = new Slider { Maximum = 1, LargeChange = .05, SmallChange = .02, VerticalAlignment = VerticalAlignment.Center }; System.Windows.Automation.AutomationProperties.SetName(bar, $"Volume of {a.Name}"); g.Children.Add(bar.At(0, 2));
+        var level = Make.Text("", 12, "Soft"); level.HorizontalAlignment = HorizontalAlignment.Right; g.Children.Add(level.At(0, 3)); var icon = Make.Icon("\uE767", 14); var set = new Latest<float>(f => Mixer.Set(a.Key, f, f > 0 ? false : null));
+        var b = Make.Button(icon, $"Mute or unmute {a.Name}", () => { bool m = icon.Text != "\uE74F"; Mark(icon, m); Task.Run(() => Mixer.Set(a.Key, null, m)); }, false); b.Padding = new(8, 5, 8, 5); b.Margin = new(6, 0, 0, 0); g.Children.Add(b.At(0, 4));
+        bar.ValueChanged += (_, _) => { level.Text = $"{bar.Value * 100:0}%"; if (_reading) return; if (bar.Value > 0) Mark(icon, false); set.Do((float)bar.Value); };
+        _rows.Add((a.Key, bar, level, icon, b, set)); _apps.Children.Add(g);
+    }
+    static void Mark(TextBlock icon, bool muted) { icon.Text = muted ? "\uE74F" : "\uE767"; icon.SetResourceReference(TextBlock.ForegroundProperty, muted ? "Faint" : "Ink"); }
+    static async void Load(Image i, string target) => i.Source = await Task.Run(() => Icons.Get(target, 32));
+    async void Mix()
+    {
+        if (_asking) return; _asking = true;
+        try
+        {
+            var all = await Task.Run(Mixer.Read); if (!_on || _rows.Exists(r => r.bar.IsMouseCaptureWithin || r.set.Busy)) return;
+            if (!all.Select(a => a.Key).SequenceEqual(_rows.Select(r => r.key), StringComparer.OrdinalIgnoreCase)) { _rows.Clear(); _apps.Children.Clear(); foreach (var a in all) Row(a); _mix.Visibility = all.Count > 0 ? Visibility.Visible : Visibility.Collapsed; App.Pill.Fit(); }
+            _reading = true; for (int i = 0; i < all.Count; i++) { _rows[i].bar.Value = all[i].Level; _rows[i].level.Text = $"{all[i].Level * 100:0}%"; Mark(_rows[i].mute, all[i].Muted); } _reading = false;
+        }
+        finally { _asking = false; }
+    }
 
     protected override FrameworkElement Build()
     {
@@ -52,13 +79,14 @@ sealed class MusicTab(App app) : Tab(app)
         _left.HorizontalAlignment = HorizontalAlignment.Right;
         line.Children.Add(_at.At(0, 0)); line.Children.Add(_wave.At(0, 1)); line.Children.Add(_left.At(0, 2));
         var all = new StackPanel(); all.Children.Add(top); all.Children.Add(line);
+        var head = Make.Text("Volume of each app", 12, "Faint"); head.Margin = new(6, 10, 0, 6); _mix.Children.Add(head); _mix.Children.Add(new ScrollViewer { Content = _apps, MaxHeight = 190, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false }); _mix.Visibility = Visibility.Collapsed; all.Children.Add(_mix);
         _wave.Moved += p => { if (App.Media.Now is { CanSeek: true } s) App.Media.Seek(s.Length * p); };
         _beat.Tick += (_, _) => { _wave.Phase += .16; Place(); _wave.InvalidateVisual(); };
-        _slow.Tick += (_, _) => Volume();
+        _slow.Tick += (_, _) => { Volume(); Mix(); };
         return all;
     }
-    public override void Shown() { App.Media.Changed += Refresh; Refresh(); Volume(); _slow.Start(); }
-    public override void Hidden() { App.Media.Changed -= Refresh; _beat.Stop(); _slow.Stop(); }
+    public override void Shown() { App.Media.Changed += Refresh; Refresh(); Volume(); _on = true; Mix(); _slow.Start(); }
+    public override void Hidden() { App.Media.Changed -= Refresh; _beat.Stop(); _slow.Stop(); _on = false; }
 
     void Volume()
     {
@@ -95,6 +123,22 @@ sealed class SearchTab(App app) : Tab(app)
     readonly StackPanel _list = new(); readonly TextBlock _head = Make.Text("Recent", 12, "Faint");
     readonly DispatcherTimer _wait = new() { Interval = TimeSpan.FromMilliseconds(170) };
     List<Found> _now = []; int _at, _turn;
+    readonly System.Windows.Controls.Primitives.UniformGrid _sites = new() { Columns = 4, Margin = new(-3, 8, -3, 0) }; readonly TextBlock _tip = Make.Text("Type a website, like twitch.tv, and press its star to keep it here.", 12, "Faint");
+    /// <summary>The favourite websites, above the recent files while nothing is typed.</summary>
+    void Kept()
+    {
+        _sites.Children.Clear(); bool show = _box.Text.Trim().Length == 0 && !App.Store.Now.VideoMode; var all = App.Store.Now.Sites;
+        _sites.Visibility = show && all.Count > 0 ? Visibility.Visible : Visibility.Collapsed; _tip.Visibility = show && all.Count == 0 ? Visibility.Visible : Visibility.Collapsed; if (!show) return;
+        foreach (var w in all)
+        {
+            var row = Make.Columns(GridLength.Auto, Make.Star()); row.Children.Add(Make.Icon("\uE774", 14, "Accent").At(0, 0)); var t = Make.Text(w.Name, 12.5); t.Margin = new(8, 0, 0, 0); row.Children.Add(t.At(0, 1));
+            var b = Make.Button(row, w.Name, () => Open(Search.Of(w))); b.HorizontalContentAlignment = HorizontalAlignment.Stretch; b.Background = Make.Brush("Field"); b.Padding = new(10, 7, 26, 7);
+            var x = Make.Button(Make.Icon("\uE711", 8, "Soft"), $"Remove {w.Name} from favourites", () => { App.Favourite(w, false); Type(); }); x.Padding = new(6); x.HorizontalAlignment = HorizontalAlignment.Right; x.Margin = new(0, 0, 3, 0);
+            var g = new Grid { Margin = new(3, 0, 3, 6), Height = 32 }; g.Children.Add(b); g.Children.Add(x); _sites.Children.Add(g);
+        }
+    }
+    /// <summary>How many files fit under the favourites.</summary>
+    int Room => 7 - (App.Store.Now.VideoMode ? 0 : App.Store.Now.Sites.Count switch { 0 => 1, <= 4 => 1, _ => 3 });
     public override TextBox Box => _box;
 
     protected override FrameworkElement Build()
@@ -103,7 +147,7 @@ sealed class SearchTab(App app) : Tab(app)
         var field = new Grid(); field.Children.Add(_box);
         var i = Make.Icon("\uE721", 15, "Soft"); i.HorizontalAlignment = HorizontalAlignment.Left; i.Margin = new(13, 0, 0, 0); i.IsHitTestVisible = false; field.Children.Add(i);
         _head.Margin = new(6, 10, 0, 4);
-        var all = new StackPanel(); all.Children.Add(field); all.Children.Add(_head); all.Children.Add(_list);
+        var all = new StackPanel(); all.Children.Add(field); _tip.Margin = new(6, 10, 0, 0); all.Children.Add(_tip); all.Children.Add(_sites); all.Children.Add(_head); all.Children.Add(_list);
         _box.TextChanged += (_, _) => Type();
         _wait.Tick += (_, _) => { _wait.Stop(); Files(); };
         _box.PreviewKeyDown += (_, e) =>
@@ -123,11 +167,11 @@ sealed class SearchTab(App app) : Tab(app)
 
     async void Type()
     {
-        int turn = ++_turn; _wait.Stop(); _at = 0;
+        int turn = ++_turn; _wait.Stop(); _at = 0; Kept();
         if (_box.Text.Trim().Length == 0)
         {
             _head.Text = App.Store.Now.VideoMode ? "Recent files are hidden in video mode" : "Recent files";
-            var r = App.Store.Now.VideoMode ? [] : await Search.Recent(7);
+            var r = App.Store.Now.VideoMode ? [] : await Search.Recent(Room);
             if (turn == _turn) Fill(r);
             return;
         }
@@ -151,6 +195,10 @@ sealed class SearchTab(App app) : Tab(app)
         foreach (var f in _now)
         {
             var b = Line(f, () => Open(f)); b.Padding = new(9, 5, 9, 5); b.IsTabStop = false; _list.Children.Add(b);
+            if (f.Site is not { } w) continue;
+            bool kept = App.Store.Now.Sites.Exists(s => Sites.Same(s, w)), full = !kept && App.Store.Now.Sites.Count >= Sites.Most;
+            var star = Make.Button(Make.Icon(kept ? "\uE735" : "\uE734", 14, kept ? "Accent" : "Soft"), kept ? "Remove from favourites" : full ? $"You have {Sites.Most} favourites already. Remove one first." : "Keep as a favourite", () => { App.Favourite(w, !kept); Fill(_now, true); }); star.IsEnabled = !full; star.Padding = new(7, 5, 7, 5); star.IsTabStop = false;
+            var line = (Grid)b.Content; line.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); line.Children.Add(star.At(0, 3));
         }
         Mark();
     }
@@ -158,14 +206,14 @@ sealed class SearchTab(App app) : Tab(app)
     internal static Button Line(Found f, Action click, double most = 330)
     {
         var row = Make.Columns(new(30), GridLength.Auto, Make.Star());
-        var pic = Make.Image(null, 20); pic.HorizontalAlignment = HorizontalAlignment.Left; row.Children.Add(pic.At(0, 0)); if (f.Answer is null) Load(pic, f.Target); else row.Children.Add(Make.Icon("\uE8EF", 17, "Accent").At(0, 0));
+        var pic = Make.Image(null, 20); pic.HorizontalAlignment = HorizontalAlignment.Left; row.Children.Add(pic.At(0, 0)); if (f.Site is not null) row.Children.Add(Make.Icon("\uE774", 17, "Accent").At(0, 0)); else if (f.Answer is null) Load(pic, f.Target); else row.Children.Add(Make.Icon("\uE8EF", 17, "Accent").At(0, 0));
         var n = Make.Text(f.Name, 13.5); n.MaxWidth = most; row.Children.Add(n.At(0, 1));
         var w = Make.Text(f.Where, 11.5, "Faint"); w.Margin = new(12, 1, 0, 0); row.Children.Add(w.At(0, 2));
         var b = Make.Button(row, f.Name, click, false); b.HorizontalContentAlignment = HorizontalAlignment.Stretch; b.Padding = new(10, 8, 10, 8); return b;
     }
     static async void Load(Image i, string target) => i.Source = await Task.Run(() => Icons.Get(target, 32));
     void Mark() { for (int i = 0; i < _list.Children.Count; i++) ((Button)_list.Children[i]).Background = i == _at && _box.Text.Length > 0 ? Make.Brush("Hover") : Brushes.Transparent; }
-    void Open(Found f) { if (f.Answer is { } a) { Driftdock.Sys.Clips.Copy(a); App.Pill.CloseUp(true); return; } App.Pill.CloseUp(false); if (!f.IsApp && System.IO.Directory.Exists(f.Target)) App.OpenFiles(f.Target); else App.Launch(f.Target); }
+    void Open(Found f) { if (f.Answer is { } a) { Driftdock.Sys.Clips.Copy(a); App.Pill.CloseUp(true); return; } App.Pill.CloseUp(false); if (f.Site is { } w) { AppWindows.Start(w.Url); return; } if (!f.IsApp && System.IO.Directory.Exists(f.Target)) App.OpenFiles(f.Target); else App.Launch(f.Target); }
 }
 
 sealed class NotesTab(App app) : Tab(app)
@@ -256,6 +304,14 @@ sealed class ControlsTab(App app) : Tab(app)
     readonly WrapPanel _speakers = new() { Margin = new(0, 10, 0, 8) }; Button _video = null!, _sleep = null!; TextBlock _sleepText = null!;
     readonly DispatcherTimer _slow = new() { Interval = TimeSpan.FromMilliseconds(600) }, _sure = new() { Interval = TimeSpan.FromSeconds(3) }; bool _reading; string _seen = "";
     LinkTile _blue = null!, _wifi = null!;
+    readonly Slider _light = new() { Maximum = 100, LargeChange = 10, SmallChange = 5 }; readonly TextBlock _lightText = Make.Text("", 12.5, "Soft"); Grid _lightRow = null!; readonly Latest<int> _shine = new(Brightness.Set); bool _on;
+    /// <summary>Asks the screen how bright it is. Screens that don't answer get no slider.</summary>
+    async void Light()
+    {
+        int? v = null; try { v = await Task.Run(Brightness.Read); } catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { }
+        if (!_on || _light.IsMouseCaptureWithin || _shine.Busy) return;
+        _lightRow.Visibility = v is null ? Visibility.Collapsed : Visibility.Visible; if (v is { } p) { _reading = true; _light.Value = p; _lightText.Text = $"{p}%"; _reading = false; } App.Pill.Fit();
+    }
 
     /// <summary>A switch with a small arrow beside it that opens Windows' own page for it.</summary>
     sealed class LinkTile : Grid
@@ -302,6 +358,9 @@ sealed class ControlsTab(App app) : Tab(app)
         var row = Make.Columns(GridLength.Auto, Make.Star(), new(46), GridLength.Auto); _volume.Margin = new(8, 0, 8, 0); _volume.VerticalAlignment = VerticalAlignment.Center;
         row.Children.Add(mute.At(0, 0)); row.Children.Add(_volume.At(0, 1)); row.Children.Add(_level.At(0, 2)); row.Children.Add(micB.At(0, 3));
         _volume.ValueChanged += (_, _) => { if (_reading) return; Audio.SetLevel((float)_volume.Value); Read(); };
+        System.Windows.Automation.AutomationProperties.SetName(_light, "Brightness of the screen"); _light.Margin = new(8, 0, 8, 0); _light.VerticalAlignment = VerticalAlignment.Center;
+        _lightRow = Make.Columns(new(33), Make.Star(), new(46)); _lightRow.Margin = new(0, 10, 0, 0); _lightRow.Visibility = Visibility.Collapsed; _lightRow.Children.Add(Make.Icon("\uE706", 17).At(0, 0)); _lightRow.Children.Add(_light.At(0, 1)); _lightRow.Children.Add(_lightText.At(0, 2));
+        _light.ValueChanged += (_, _) => { if (_reading) return; _lightText.Text = $"{_light.Value:0}%"; _shine.Do((int)Math.Round(_light.Value)); };
 
         var tiles = new System.Windows.Controls.Primitives.UniformGrid { Columns = 5, Height = 74 };
         (Button, TextBlock) Tile(string glyph, string name, Action click)
@@ -321,12 +380,12 @@ sealed class ControlsTab(App app) : Tab(app)
         _sure.Tick += (_, _) => { _sure.Stop(); _sleepText.Text = "Sleep"; };
         var links = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Margin = new(0, 0, 0, 8) }; _blue = new("\uE702", "Bluetooth", "ms-settings:bluetooth", Blue, Page); _wifi = new("\uE701", "Wi-Fi", "ms-settings:network-wifi", Wifi, Page); links.Children.Add(_blue); links.Children.Add(_wifi);
         var panel = Make.Button(Make.Text("Windows panel", 12.5), "Windows' own quick settings (Windows key + A)", () => { App.Pill.CloseUp(false); Native.Press(0x5B, 0x41); }); panel.Background = Make.Brush("Field"); panel.Margin = new(3, 0, 3, 0); links.Children.Add(panel);
-        var all = new StackPanel(); all.Children.Add(row); all.Children.Add(new ScrollViewer { Content = _speakers, MaxHeight = 92, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false }); all.Children.Add(links); all.Children.Add(tiles);
+        var all = new StackPanel(); all.Children.Add(row); all.Children.Add(_lightRow); all.Children.Add(new ScrollViewer { Content = _speakers, MaxHeight = 92, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false }); all.Children.Add(links); all.Children.Add(tiles);
         _slow.Tick += (_, _) => Read();
         return all;
     }
-    public override void Shown() { _seen = ""; Read(); Mark(); Link(); App.Links.Changed += LinkSoon; App.Links.Read(); _slow.Start(); }
-    public override void Hidden() { App.Links.Changed -= LinkSoon; _blue.Quiet(); _wifi.Quiet(); _slow.Stop(); _sure.Stop(); if (_sleepText is not null) _sleepText.Text = "Sleep"; }
+    public override void Shown() { _seen = ""; _on = true; Read(); Mark(); Link(); Light(); App.Links.Changed += LinkSoon; App.Links.Read(); _slow.Start(); }
+    public override void Hidden() { _on = false; App.Links.Changed -= LinkSoon; _blue.Quiet(); _wifi.Quiet(); _slow.Stop(); _sure.Stop(); if (_sleepText is not null) _sleepText.Text = "Sleep"; }
     void Mark() => _video.Background = App.Store.Now.VideoMode ? new SolidColorBrush(((SolidColorBrush)Make.Brush("Accent")).Color) { Opacity = .38 } : Make.Brush("Field");
     void Read()
     {

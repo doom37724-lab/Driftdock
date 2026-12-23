@@ -2,6 +2,15 @@
 
 Every version on GitHub is listed here, newest first. Downloads are on the [Releases page](https://github.com/doom37724-lab/Driftdock/releases).
 
+## 0.5.0
+
+### Added
+- **Weather:** type your ZIP code (or a town) in the new Weather tab, and the temperature sits next to the clock. Click it for today and the next five days. It is off until you type a place.
+- **Volume of each app** in the Music tab: turn one app down or mute it without touching the rest.
+- **Brightness** in Quick controls, for screens that let the PC set it.
+- **Favourite websites:** type an address in search, press Enter to open it, or the star to keep it there. Up to 8.
+- **Small bars that move with the music** in the pill. Settings has a switch for them.
+
 ## 0.4.1
 
 ### Added

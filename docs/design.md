@@ -34,7 +34,7 @@ Blurred glass tinted from the wallpaper's colours; follows wallpaper changes. Sw
 - Both bars disappear while another program is full screen. Reminders wait until it ends.
 - Never takes keyboard focus unless the owner opens the pill.
 - Video mode hides clipboard, recent files, reminders and window titles.
-- Nothing is sent online except the update check.
+- Nothing is sent online except the update check, and the weather question once a place was typed (0.5).
 
 ## Updates
 Settings has Check now, then Download and install. The installer comes only from this repository's releases over https, and its

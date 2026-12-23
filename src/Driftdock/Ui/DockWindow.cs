@@ -34,16 +34,25 @@ sealed class DockWindow : GlassWindow
         var links = new StackPanel { Orientation = Orientation.Horizontal }; _blue.Margin = new(0, 0, 8, 0); links.Children.Add(_blue); links.Children.Add(_net);
         var link = Make.Button(links, "Bluetooth, Wi-Fi and sound", () => app.Pill.Open(PillWindow.QuickTab)); link.Height = 40; link.Padding = new(9, 8, 9, 8); _bar.Children.Add(link);
         var mic = Make.Button(_mic, "Microphone on or off", app.ToggleMic); mic.Width = 34; mic.Height = 40; _bar.Children.Add(mic);
+        var sky = new StackPanel { Orientation = Orientation.Horizontal }; _degrees.Margin = new(6, 0, 0, 0); sky.Children.Add(_sky); sky.Children.Add(_degrees);
+        _skyB = Make.Button(sky, "Weather", () => app.Pill.Open(PillWindow.WeatherTab)); _skyB.Height = 40; _skyB.Padding = new(8, 6, 8, 6); _skyB.Visibility = Visibility.Collapsed; _bar.Children.Add(_skyB);
         _battery.Margin = new(4, 0, 8, 0); _bar.Children.Add(_battery);
         var clock = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; _time.HorizontalAlignment = _date.HorizontalAlignment = HorizontalAlignment.Right; clock.Children.Add(_time); clock.Children.Add(_date);
         var c = Make.Button(clock, "Calendar and notifications", () => Native.Press(0x5B, 0x4E), false); c.Padding = new(9, 4, 9, 4); c.Margin = new(0, 0, 6, 0); _bar.Children.Add(c);
         ((FrameworkElement)_bar.Children[0]).Margin = new(6, 0, 0, 0);
         Content = _bar; _bar.SizeChanged += (_, _) => Fit(_first ? 0 : 240);
-        SourceInitialized += (_, _) => Minute();
+        SourceInitialized += (_, _) => { Minute(); Sky(); };
         MouseEnter += (_, _) => { _leave.Stop(); if (_over) return; _over = true; if (_tuck) Fit(220); }; MouseLeave += (_, _) => _leave.Start();
         _leave.Tick += (_, _) => { _leave.Stop(); _over = IsMouseOver; if (_tuck) Fit(260); };
     }
 
+    readonly SkyPicture _sky = new(21); readonly TextBlock _degrees = Make.Text("", 12.5); readonly Button _skyB;
+    /// <summary>The weather next to the clock. Gone when there is none, and in video mode.</summary>
+    public void Sky()
+    {
+        var f = _app.Store.Now is { VideoMode: false, Weather: not null } ? _app.Weather.Now : null; _skyB.Visibility = f is null ? Visibility.Collapsed : Visibility.Visible; if (f is null) return;
+        var words = $"{f.Words}, {f.Now}\u00B0"; _sky.Show(f.Sky, f.Light); _degrees.Text = $"{f.Now}\u00B0"; _skyB.ToolTip = words; System.Windows.Automation.AutomationProperties.SetHelpText(_skyB, words);
+    }
     Button Tool(string glyph, string name, Action click, double size, double width = 42) { var b = Make.Button(Make.Icon(glyph, size), name, click); b.Width = width; b.Height = 42; return b; }
     /// <summary>Four tiles in the gradient. On a click they draw together and spring back out, one after the other.</summary>
     static UIElement StartTiles(out Action bounce)

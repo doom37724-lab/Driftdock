@@ -51,9 +51,16 @@ $wide = [W]::Width($dock)
 # pill
 Start-Process $exe -Wait; Check "opens" (Until { [W]::Height($pill) -gt 150 }); Start-Sleep 1
 if ($Out) { [W]::Shot($pill, "$Out\t-music.png"); [W]::Shot($dock, "$Out\t-dock.png") }
+function Range($name) { (Named $pillUi $name).GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern) }   # a test copy has made-up apps and a made-up screen
+Press $pillUi "Music"; Check "each app has its own volume" (Until { $null -ne (Named $pillUi "Volume of Voice chat") }); Check "the panel grew for them" (Until { [W]::Height($pill) -gt 290 })
+(Range "Volume of Voice chat").SetValue(.25); Start-Sleep -Milliseconds 1700; Check "an app's volume stays where it was put" ([Math]::Abs((Range "Volume of Voice chat").Current.Value - .25) -lt .01); Check "and the others don't move" ([Math]::Abs((Range "Volume of Music player").Current.Value - .8) -lt .01)
+if ($Out) { [W]::Shot($pill, "$Out\t-mixer.png") }
 Press $pillUi "Search"; Start-Sleep 1; Put $pillUi "What to search for" "notepad"; Check "finds Notepad" (Until { $null -ne (Named $pillUi "Notepad") })
 Start-Sleep 1; if ($Out) { [W]::Shot($pill, "$Out\t-search.png") }
 Put $pillUi "What to search for" "12*4.5"; Check "search works out a sum" (Until { $null -ne (Named $pillUi "= 54") })
+Put $pillUi "What to search for" "twitch.tv"; Check "search knows a website" (Until { $null -ne (Named $pillUi "Keep as a favourite") }); Press $pillUi "Keep as a favourite"; Check "the star keeps it" (Until { @((Settings).Sites).Count -eq 1 -and (Settings).Sites[0].Url -eq "https://twitch.tv/" })
+Put $pillUi "What to search for" ""; Check "favourites show when nothing is typed" (Until { $null -ne (Named $pillUi "Remove twitch.tv from favourites") }); Start-Sleep -Milliseconds 600; if ($Out) { [W]::Shot($pill, "$Out\t-sites.png") }
+Press $pillUi "Remove twitch.tv from favourites"; Check "and can go again" (Until { @((Settings).Sites).Count -eq 0 })
 Press $pillUi "Files"; Check "Files shows the newest file" (Until { $null -ne (Named $pillUi "Newest note.txt") }); if ($Out) { [W]::Shot($pill, "$Out\t-files.png") }
 Check "the search list is made by itself" (Until { @(Get-ChildItem "$data\search" -Filter *.list -ErrorAction SilentlyContinue).Count -eq 1 } 60)
 Press $pillUi "Search"; Start-Sleep 1; Put $pillUi "What to search for" "holiday budget"; Check "search uses that list" (Until { $null -ne (Named $pillUi "Holiday budget 2026.txt") })
@@ -70,8 +77,14 @@ Press $pillUi "Quick controls"; Start-Sleep 1
 function Help($name) { (Named $pillUi $name).Current.HelpText }   # a test copy only pretends to switch them
 Press $pillUi "Bluetooth"; Start-Sleep -Milliseconds 500; Check "Bluetooth with a headset connected needs two presses" ((Help "Bluetooth") -eq "Headphones"); Press $pillUi "Bluetooth"; Check "Bluetooth goes off" (Until { (Help "Bluetooth") -eq "Off" }); Press $pillUi "Bluetooth"; Check "and on again" (Until { (Help "Bluetooth") -eq "Headphones" })
 Press $pillUi "Wi-Fi"; Check "Wi-Fi goes off" (Until { (Help "Wi-Fi") -eq "Off" })
+Check "the screen has a brightness slider" (Until { $null -ne (Named $pillUi "Brightness of the screen") }); (Range "Brightness of the screen").SetValue(40); Start-Sleep -Milliseconds 500; Press $pillUi "Weather"; Start-Sleep -Milliseconds 500; Press $pillUi "Quick controls"; Start-Sleep 1; Check "brightness is kept" ((Range "Brightness of the screen").Current.Value -eq 40)
+Check "no weather on the dock before a place is typed" ($null -eq (Named $dockUi "Weather")); Press $pillUi "Weather"; Start-Sleep -Milliseconds 500; if ($Out) { [W]::Shot($pill, "$Out\t-weather-ask.png") }
+Put $pillUi "ZIP code" "00000"; Press $pillUi "Show weather"; Start-Sleep -Milliseconds 500; Check "a wrong ZIP code is not saved" ($null -eq (Settings).Weather)
+Put $pillUi "ZIP code" "10001"; Press $pillUi "Show weather"; Check "a ZIP code gives the weather" (Until { (Settings).Weather.Name -eq "New York, New York" -and $null -ne (Named $pillUi "Partly cloudy") }); Check "and it is on the dock" (Until { $null -ne (Named $dockUi "Weather") }); Start-Sleep -Milliseconds 600
+if ($Out) { [W]::Shot($pill, "$Out\t-weather.png"); [W]::Shot($dock, "$Out\t-dock-weather.png") }
+Press $pillUi "Quick controls"; Start-Sleep 1
 Press $pillUi "Video mode"; Check "video mode is remembered" (Until { (Settings).VideoMode -eq $true })
-if ($Out) { [W]::Shot($pill, "$Out\t-quick.png") }
+if ($Out) { [W]::Shot($pill, "$Out\t-quick.png") }; Check "video mode hides where you live" (Until { $null -eq (Named $dockUi "Weather") })
 Press $pillUi "Video mode"; Key $pill 0x1B; Check "Esc closes it" (Until { [W]::Height($pill) -lt 70 }); Start-Sleep 1
 Check "closed pill shows no leftovers of the panel" ($null -eq (Named $pillUi "Quick controls"))
 

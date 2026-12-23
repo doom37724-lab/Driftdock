@@ -9,6 +9,8 @@ sealed record Found(string Name, string Where, string Target, bool IsApp)
 {
     /// <summary>The answer to a typed sum: choosing it copies it.</summary>
     public string? Answer { get; init; }
+    /// <summary>A website: it opens in the owner's browser.</summary>
+    public Site? Site { get; init; }
 }
 
 /// <summary>Finds apps, recent files and files, using the list Windows Search already keeps. Driftdock's own, faster list is in Files/Index.cs.</summary>
@@ -58,8 +60,16 @@ static class Search
         }
     });
 
-    /// <summary>The best apps for these words. When they are a sum, its answer comes first.</summary>
-    public static List<Found> Apps(string words) => [.. Sum(words), .. Rank(_apps, words).Take(5)];
+    /// <summary>The best apps for these words. A sum's answer or a typed website comes first, then favourite websites with that name.</summary>
+    public static List<Found> Apps(string words) => [.. Sum(words), .. Web(words), .. Rank(_apps, words).Take(5)];
+    /// <summary>The owner's favourite websites, kept in step with the settings. Empty in video mode.</summary>
+    public static IReadOnlyList<Site> Favourites { get; set; } = [];
+    internal static Found Of(Site s) => new(s.Name, "Website", s.Url, false) { Site = s };
+    static IEnumerable<Found> Web(string words)
+    {
+        var typed = Sites.Read(words); if (typed is not null) yield return Of(typed);
+        foreach (var f in Rank(Favourites.Select(Of), words).Take(2)) if (typed is null || !Sites.Same(typed, f.Site!)) yield return f;
+    }
     static IEnumerable<Found> Sum(string words) { if (Sums.Answer(words) is { } a) yield return new($"= {a}", "Enter copies it", "", false) { Answer = a }; }
 
     /// <summary>Best first: the name starts with it, then a word starts with it, then its initials, then it's somewhere inside.</summary>

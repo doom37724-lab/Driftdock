@@ -25,6 +25,7 @@ sealed class SettingsWindow : Window
         Switch("Driftdock's own Start menu", "Opens from the dock and with the Windows key. To notice that key, Driftdock checks whether a pressed key is the Windows key; nothing you type is kept. In full-screen games the key works as always.", s.OwnStart, v => app.Store.Set(x => x with { OwnStart = v }));
         Head("Pill");
         Switch("Shrink over maximized windows", "Leaves room for browser tabs. Move the mouse to the top to get the pill back.", s.TuckOverMaximized, v => app.Store.Set(x => x with { TuckOverMaximized = v }));
+        Switch("Move with the music", "Small bars next to the song title. They follow how loud your PC is; the sound itself is never listened to or kept.", s.MusicBars, v => app.Store.Set(x => x with { MusicBars = v }));
         Row("Shortcut", "Click the box and press the keys you want. Needs Ctrl or Alt.", Hotkey());
         Head("Look");
         Colours();

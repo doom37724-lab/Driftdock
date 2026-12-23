@@ -45,14 +45,17 @@ static class Audio
 
     const int Out = 0, In = 1;
 
-    static IVolume? Volume(int flow)
+    static IVolume? Volume(int flow) => Part<IVolume>(flow);
+    /// <summary>One of the things Windows' speakers (or microphone) can do, or null when there are none.</summary>
+    internal static T? Part<T>(int flow) where T : class
     {
         var all = (IEnumerator)new Enumerator();
         if (all.GetDefaultAudioEndpoint(flow, 1, out var d) != 0) return null;
-        var iid = typeof(IVolume).GUID;
-        return d.Activate(ref iid, 23, 0, out var o) == 0 ? (IVolume)o : null;
+        var iid = typeof(T).GUID;
+        return d.Activate(ref iid, 23, 0, out var o) == 0 ? (T)o : null;
     }
-    static T Ask<T>(Func<T> ask, T otherwise) { try { return ask(); } catch (Exception ex) when (ex is COMException or InvalidCastException) { return otherwise; } }
+    internal static T? Part<T>() where T : class => Part<T>(Out);
+    internal static T Ask<T>(Func<T> ask, T otherwise) { try { return ask(); } catch (Exception ex) when (ex is COMException or InvalidCastException) { return otherwise; } }
 
     /// <summary>0 to 1, or null when there are no speakers.</summary>
     public static float? Level => Ask<float?>(() => { if (Volume(Out) is not { } v) return null; v.GetMasterVolumeLevelScalar(out var f); return f; }, null);
