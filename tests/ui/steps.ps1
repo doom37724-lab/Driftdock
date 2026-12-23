@@ -27,6 +27,8 @@ $map = "$env:WINDIR\System32\charmap.exe"
 [IO.File]::WriteAllText("$data\settings.json", (@{ ClipboardOn = $false; HideTaskbar = $false; HotkeyMods = 7; HotkeyKey = 0x87; Kept = @("my address", "my spare text"); Pins = @(@{ Name = "Character Map"; Target = $map }) } | ConvertTo-Json -Depth 5))
 $env:DRIFTDOCK_DATA = $data; $myhome = "$data\home"; foreach ($f in "Downloads", "Desktop", "Documents", "Videos") { New-Item -ItemType Directory "$myhome\$f" -Force | Out-Null }
 [IO.File]::WriteAllText("$myhome\Documents\Holiday budget 2026.txt", "x"); [IO.File]::WriteAllText("$myhome\Downloads\Newest note.txt", "x"); $env:DRIFTDOCK_HOME = $myhome; $env:DRIFTDOCK_ROOTS = "$myhome\"
+if ($Out) { New-Item -ItemType Directory "$data\pictures" -Force | Out-Null; $env:DRIFTDOCK_PICTURES = "$data\pictures" }
+function Pic($title, $to) { Start-Sleep -Milliseconds 1100; Copy-Item "$data\pictures\$title.png" $to }   # the test copy draws itself twice a second
 $exe = "$repo\publish\Driftdock\Driftdock.exe"; $p = Start-Process $exe -PassThru
 for ($i = 0; $i -lt 80 -and [W]::Find($p.Id, "Driftdock dock") -eq 0; $i++) { Start-Sleep -Milliseconds 100 }; Start-Sleep 3
 $pill = [W]::Find($p.Id, "Driftdock"); $dock = [W]::Find($p.Id, "Driftdock dock")
@@ -50,18 +52,18 @@ $wide = [W]::Width($dock)
 
 # pill
 Start-Process $exe -Wait; Check "opens" (Until { [W]::Height($pill) -gt 150 }); Start-Sleep 1
-if ($Out) { [W]::Shot($pill, "$Out\t-music.png"); [W]::Shot($dock, "$Out\t-dock.png") }
+if ($Out) { Pic "Driftdock" "$Out\t-music.png"; Pic "Driftdock dock" "$Out\t-dock.png" }
 function Range($name) { (Named $pillUi $name).GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern) }   # a test copy has made-up apps and a made-up screen
 Press $pillUi "Music"; Check "each app has its own volume" (Until { $null -ne (Named $pillUi "Volume of Voice chat") }); Check "the panel grew for them" (Until { [W]::Height($pill) -gt 290 })
 (Range "Volume of Voice chat").SetValue(.25); Start-Sleep -Milliseconds 1700; Check "an app's volume stays where it was put" ([Math]::Abs((Range "Volume of Voice chat").Current.Value - .25) -lt .01); Check "and the others don't move" ([Math]::Abs((Range "Volume of Music player").Current.Value - .8) -lt .01)
-if ($Out) { [W]::Shot($pill, "$Out\t-mixer.png") }
+if ($Out) { Pic "Driftdock" "$Out\t-mixer.png" }
 Press $pillUi "Search"; Start-Sleep 1; Put $pillUi "What to search for" "notepad"; Check "finds Notepad" (Until { $null -ne (Named $pillUi "Notepad") })
-Start-Sleep 1; if ($Out) { [W]::Shot($pill, "$Out\t-search.png") }
+Start-Sleep 1; if ($Out) { Pic "Driftdock" "$Out\t-search.png" }
 Put $pillUi "What to search for" "12*4.5"; Check "search works out a sum" (Until { $null -ne (Named $pillUi "= 54") })
 Put $pillUi "What to search for" "twitch.tv"; Check "search knows a website" (Until { $null -ne (Named $pillUi "Keep as a favourite") }); Press $pillUi "Keep as a favourite"; Check "the star keeps it" (Until { @((Settings).Sites).Count -eq 1 -and (Settings).Sites[0].Url -eq "https://twitch.tv/" })
-Put $pillUi "What to search for" ""; Check "favourites show when nothing is typed" (Until { $null -ne (Named $pillUi "Remove twitch.tv from favourites") }); Start-Sleep -Milliseconds 600; if ($Out) { [W]::Shot($pill, "$Out\t-sites.png") }
+Put $pillUi "What to search for" ""; Check "favourites show when nothing is typed" (Until { $null -ne (Named $pillUi "Remove twitch.tv from favourites") }); Start-Sleep -Milliseconds 600; if ($Out) { Pic "Driftdock" "$Out\t-sites.png" }
 Press $pillUi "Remove twitch.tv from favourites"; Check "and can go again" (Until { @((Settings).Sites).Count -eq 0 })
-Press $pillUi "Files"; Check "Files shows the newest file" (Until { $null -ne (Named $pillUi "Newest note.txt") }); if ($Out) { [W]::Shot($pill, "$Out\t-files.png") }
+Press $pillUi "Files"; Check "Files shows the newest file" (Until { $null -ne (Named $pillUi "Newest note.txt") }); if ($Out) { Pic "Driftdock" "$Out\t-files.png" }
 Check "the search list is made by itself" (Until { @(Get-ChildItem "$data\search" -Filter *.list -ErrorAction SilentlyContinue).Count -eq 1 } 60)
 Press $pillUi "Search"; Start-Sleep 1; Put $pillUi "What to search for" "holiday budget"; Check "search uses that list" (Until { $null -ne (Named $pillUi "Holiday budget 2026.txt") })
 Check "the file window is on the dock" ($null -ne (Named $dockUi "Driftdock Files"))
@@ -72,25 +74,25 @@ Press $pillUi "Stop keeping"; Check "a kept text can be let go" (Until { @((Sett
 Put $pillUi "New reminder" "bins every monday at 18:00"; Start-Sleep -Milliseconds 300; Key $pill 0x0D
 Check "a repeating reminder is saved" (Until { @((Settings).Reminders | Where-Object { $_.Every -eq "Week" -and $_.Text -eq "Bins" }).Count -eq 1 })
 Put $pillUi "New reminder" "buy milk"; Start-Sleep -Milliseconds 300; Key $pill 0x0D; Start-Sleep -Milliseconds 500; Press $pillUi "1 hour"; Check "asks when if there is no time" (Until { (Settings).Reminders.Count -eq 3 })
-Start-Sleep -Milliseconds 500; if ($Out) { [W]::Shot($pill, "$Out\t-notes.png") }
+Start-Sleep -Milliseconds 500; if ($Out) { Pic "Driftdock" "$Out\t-notes.png" }
 Press $pillUi "Quick controls"; Start-Sleep 1
 function Help($name) { (Named $pillUi $name).Current.HelpText }   # a test copy only pretends to switch them
 Press $pillUi "Bluetooth"; Start-Sleep -Milliseconds 500; Check "Bluetooth with a headset connected needs two presses" ((Help "Bluetooth") -eq "Headphones"); Press $pillUi "Bluetooth"; Check "Bluetooth goes off" (Until { (Help "Bluetooth") -eq "Off" }); Press $pillUi "Bluetooth"; Check "and on again" (Until { (Help "Bluetooth") -eq "Headphones" })
 Press $pillUi "Wi-Fi"; Check "Wi-Fi goes off" (Until { (Help "Wi-Fi") -eq "Off" })
 Check "the screen has a brightness slider" (Until { $null -ne (Named $pillUi "Brightness of the screen") }); (Range "Brightness of the screen").SetValue(40); Start-Sleep -Milliseconds 500; Press $pillUi "Weather"; Start-Sleep -Milliseconds 500; Press $pillUi "Quick controls"; Start-Sleep 1; Check "brightness is kept" ((Range "Brightness of the screen").Current.Value -eq 40)
-Check "no weather on the dock before a place is typed" ($null -eq (Named $dockUi "Weather")); Press $pillUi "Weather"; Start-Sleep -Milliseconds 500; if ($Out) { [W]::Shot($pill, "$Out\t-weather-ask.png") }
+Check "no weather on the dock before a place is typed" ($null -eq (Named $dockUi "Weather")); Press $pillUi "Weather"; Start-Sleep -Milliseconds 500; if ($Out) { Pic "Driftdock" "$Out\t-weather-ask.png" }
 Put $pillUi "ZIP code" "00000"; Press $pillUi "Show weather"; Start-Sleep -Milliseconds 500; Check "a wrong ZIP code is not saved" ($null -eq (Settings).Weather)
 Put $pillUi "ZIP code" "10001"; Press $pillUi "Show weather"; Check "a ZIP code gives the weather" (Until { (Settings).Weather.Name -eq "New York, New York" -and $null -ne (Named $pillUi "Partly cloudy") }); Check "and it is on the dock" (Until { $null -ne (Named $dockUi "Weather") }); Start-Sleep -Milliseconds 600
-if ($Out) { [W]::Shot($pill, "$Out\t-weather.png"); [W]::Shot($dock, "$Out\t-dock-weather.png") }
+if ($Out) { Pic "Driftdock" "$Out\t-weather.png"; Pic "Driftdock dock" "$Out\t-dock-weather.png" }
 Press $pillUi "Quick controls"; Start-Sleep 1
 Press $pillUi "Video mode"; Check "video mode is remembered" (Until { (Settings).VideoMode -eq $true })
-if ($Out) { [W]::Shot($pill, "$Out\t-quick.png") }; Check "video mode hides where you live" (Until { $null -eq (Named $dockUi "Weather") })
+if ($Out) { Pic "Driftdock" "$Out\t-quick.png" }; Check "video mode hides where you live" (Until { $null -eq (Named $dockUi "Weather") })
 Press $pillUi "Video mode"; Key $pill 0x1B; Check "Esc closes it" (Until { [W]::Height($pill) -lt 70 }); Start-Sleep 1
 Check "closed pill shows no leftovers of the panel" ($null -eq (Named $pillUi "Quick controls"))
 
 # Start
 Press $dockUi "Start"; Check "Start opens" (Until { [W]::Find($p.Id, "Driftdock Start") -ne 0 }); Start-Sleep 1; $st = [W]::Find($p.Id, "Driftdock Start"); $stUi = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$st)
-Check "Start has pinned apps" (Until { $null -ne (Named $stUi "Notepad") }); if ($Out) { [W]::Shot($st, "$Out\t-start.png") }
+Check "Start has pinned apps" (Until { $null -ne (Named $stUi "Notepad") }); if ($Out) { Pic "Driftdock Start" "$Out\t-start.png" }
 Press $stUi "All apps"; Check "all apps are listed" (Until { $null -ne (Named $stUi "Back") -and $null -ne (Named $stUi "Character Map") }); Press $stUi "Back"; Start-Sleep -Milliseconds 400
 foreach ($c in "holiday budget".ToCharArray()) { [void][W]::PostMessage([IntPtr]$st, 0x102, [int]$c, 1) }   # real letters, one by one
 Check "Start finds files" (Until { $null -ne (Named $stUi "Holiday budget 2026.txt") }); Key $st 0x1B; Start-Sleep -Milliseconds 400; Key $st 0x1B; Check "Esc closes Start" (Until { -not [W]::IsWindowVisible($st) })
@@ -106,7 +108,7 @@ $sw = [W]::GetSystemMetrics(0); $sh = [W]::GetSystemMetrics(1)
 
 # settings
 Start-Process $exe -Wait; Start-Sleep 1; Press $pillUi "Settings"; Check "settings open" (Until { [W]::Find($p.Id, "Driftdock settings") -ne 0 }); Start-Sleep 1
-$set = [W]::Find($p.Id, "Driftdock settings"); $setUi = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$set); if ($Out) { [W]::Shot($set, "$Out\t-settings.png") }
+$set = [W]::Find($p.Id, "Driftdock settings"); $setUi = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$set); if ($Out) { Pic "Driftdock settings" "$Out\t-settings.png" }
 ($setUi.FindAll("Descendants", (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, "Show the dock"))) | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::CheckBox }).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle(); Start-Sleep 1
 Press $setUi "Quit Driftdock"; Check "quits" ($p.WaitForExit(6000))
 Check "nothing in the error log" (-not (Test-Path "$data\errors.log")); if (Test-Path "$data\errors.log") { Say ([IO.File]::ReadAllText("$data\errors.log")) }

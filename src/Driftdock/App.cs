@@ -81,6 +81,21 @@ sealed class App : Application
         _tidy.Tick += (_, _) => { _tidy.Stop(); if (!Pill.IsOpen && _start is not { IsOpen: true }) GC.Collect(2, GCCollectionMode.Aggressive, true, true); };
         _soon.Tick += (_, _) => { _soon.Stop(); ReadApps(); }; _tick.Tick += (_, _) => Second(); _tick.Start();
         SystemEvents.UserPreferenceChanged += Preference;
+        if (Test && Environment.GetEnvironmentVariable("DRIFTDOCK_PICTURES") is { Length: > 0 } folder) { _draw.Tick += (_, _) => Draw(folder); _draw.Start(); }
+    }
+
+    readonly DispatcherTimer _draw = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(400) };
+    /// <summary>Tests only: draws every open window of the test copy into a file, without the glass. That works on a desktop nobody sees, so it never needs the owner's screen.</summary>
+    static void Draw(string folder)
+    {
+        foreach (var w in Current.Windows.OfType<Window>().Where(w => w.IsVisible && w.Content is FrameworkElement { ActualWidth: > 0, ActualHeight: > 0 }))
+        {
+            var all = (FrameworkElement)System.Windows.Media.VisualTreeHelper.GetChild(w, 0); var size = new Rect(0, 0, all.ActualWidth, all.ActualHeight); var v = new System.Windows.Media.DrawingVisual();
+            using (var d = v.RenderOpen()) { d.DrawRectangle(new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(24, 30, 42)), null, size); d.DrawRectangle(new System.Windows.Media.VisualBrush(all) { Stretch = System.Windows.Media.Stretch.None, ViewboxUnits = System.Windows.Media.BrushMappingMode.Absolute, Viewbox = size }, null, size); }
+            var b = new System.Windows.Media.Imaging.RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32); b.Render(v);
+            var e = new System.Windows.Media.Imaging.PngBitmapEncoder(); e.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(b)); var f = Path.Combine(folder, w.Title + ".png");
+            try { using (var o = File.Create(f + ".new")) e.Save(o); File.Move(f + ".new", f, true); } catch (IOException) { }
+        }
     }
 
     void Preference(object s, UserPreferenceChangedEventArgs e) { if (e.Category is UserPreferenceCategory.Desktop or UserPreferenceCategory.General or UserPreferenceCategory.Color) Dispatcher.BeginInvoke(() => { if (DateTime.UtcNow - _coloursAt > TimeSpan.FromSeconds(3)) Colours(); }); }
