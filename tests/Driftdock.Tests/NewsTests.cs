@@ -115,3 +115,16 @@ public class RemoteTests
         }
     }
 }
+
+public class TheirStartTests
+{
+    [Theory]
+    [InlineData(true, false, true, false, false, "OpenOurs")]   // came up by itself
+    [InlineData(true, false, true, false, true, "GoBack")]      // the key was meant to close ours
+    [InlineData(true, true, true, false, false, "Nothing")]     // once is enough, never a tug of war
+    [InlineData(true, false, false, false, false, "Nothing")]   // the owner chose the one of Windows
+    [InlineData(true, false, true, true, false, "Nothing")]     // the real taskbar was asked for
+    [InlineData(false, false, true, false, false, "Nothing")]
+    public void WhatToDo(bool now, bool before, bool wanted, bool peek, bool justClosed, string what) => Assert.Equal(what, TheirStart.What(now, before, wanted, peek, justClosed).ToString());
+    [Fact] public void OtherWindowsAreNotIt() { Assert.False(TheirStart.Is(0)); Assert.False(TheirStart.KeyIsTheirs(Native.GetShellWindow())); }
+}

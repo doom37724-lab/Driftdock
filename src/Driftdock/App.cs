@@ -193,14 +193,23 @@ sealed class App : Application
         finally { _reading = false; }
     }
 
+    bool _theirs, _swapSaid;
+    /// <summary>Puts Driftdock's Start in the place of the one of Windows, which closes by itself as soon as it loses the keyboard.</summary>
+    void Swap(TheirStart.Do act, Front was)
+    {
+        if (!TheirStart.Is(Native.GetForegroundWindow())) return;
+        if (!_swapSaid) { _swapSaid = true; Log.Write($"Windows' own Start came up and was replaced (before that: {was})", null); }
+        WithKeyboard(() => { if (act == TheirStart.Do.GoBack && LastFront != 0 && Native.IsWindow(LastFront)) { _start?.Close(false); Native.SetForegroundWindow(LastFront); } else ToggleStart(false); });
+    }
     /// <summary>Looks at what is in front and gets out of its way.</summary>
     public void Look()
     {
         if (Pill is null) return;
-        var front = FullScreen.Window(); Native.GetWindowThreadProcessId(front, out var owner); if (front != 0 && owner != Environment.ProcessId) LastFront = front;
-        var f = _front = FullScreen.Read(); bool show = f != Front.FullScreen;
+        var front = FullScreen.Window(); Native.GetWindowThreadProcessId(front, out var owner); bool theirs = !Quiet && !Test && TheirStart.Is(front); if (front != 0 && owner != Environment.ProcessId && !theirs) LastFront = front;
+        var was = _front; var f = _front = FullScreen.Read(); bool show = f != Front.FullScreen;
         if (!show) { if (Pill.IsOpen) Pill.CloseUp(false); _start?.Close(false); }
-        if (!Quiet && !Test) WinKey.On = show && Native.Class(front) != "Windows.UI.Core.CoreWindow" && Store.Now is { OwnStart: true, DockOn: true };
+        if (!Quiet && !Test) WinKey.On = show && !TheirStart.KeyIsTheirs(front) && Store.Now is { OwnStart: true, DockOn: true };
+        var act = TheirStart.What(theirs, _theirs, _knocks && Store.Now is { OwnStart: true, DockOn: true }, _peek, _start is { IsOpen: true } or { JustClosed: true }); _theirs = theirs; if (act != TheirStart.Do.Nothing) Dispatcher.BeginInvoke(() => Swap(act, was));
         bool back = show && !Pill.Shown;
         Pill.Shown = show; Pill.Tuck(f == Front.Maximized && Store.Now.TuckOverMaximized);
         if (_dock is not null) { _dock.Shown = show && !_peek; _dock.Tuck(f == Front.Maximized && Store.Now.DockTuck); }

@@ -11,6 +11,7 @@ Every version on GitHub is listed here, newest first. Downloads are on the [Rele
 
 ### Fixed
 - **Every slider can be dragged**, from anywhere on its line. Before, only the small dot itself could be dragged.
+- **Windows' own Start menu no longer gets in the way.** When it comes up anyway, for example in a full-screen game or above an app that runs as administrator, Driftdock's own takes its place.
 - The line that shows where the song is can be dragged too.
 
 ## 0.5.0
