@@ -66,7 +66,7 @@ sealed class PillWindow : GlassWindow
     public void Tuck(bool on) { if (_tuck == on) return; _tuck = on; if (_look is Look.Tucked or Look.Small) Show(Rest, 260); }
 
     bool Song => _app.Media.Now is { Playing: true } s && s.Title.Length > 0;
-    bool Dancing => Song && _app.Store.Now.MusicBars && _look == Look.Small && Shown;
+    bool Dancing => Song && _app.Store.Now is { MusicBars: true, Graphics: true } && _look == Look.Small && Shown;
     /// <summary>Starts the little bars when a song plays and they can be seen. They stop by themselves.</summary>
     public void Dance() { if (Dancing != _dance.IsEnabled) _dance.IsEnabled = Dancing; }
     /// <summary>The open page became taller or shorter.</summary>
@@ -79,7 +79,7 @@ sealed class PillWindow : GlassWindow
         var s = _app.Media.Now; bool song = Song;
         _title.Text = song ? s!.Title : DateTime.Now.ToShortTimeString();
         _cover.Visibility = song ? Visibility.Visible : Visibility.Collapsed; if (song) Make.Fill(_cover, _app.Media.Cover);
-        _bars.Visibility = song && _app.Store.Now.MusicBars ? Visibility.Visible : Visibility.Collapsed; Dance();
+        _bars.Visibility = song && _app.Store.Now is { MusicBars: true, Graphics: true } ? Visibility.Visible : Visibility.Collapsed; Dance();
         _video.Visibility = _app.Store.Now.VideoMode ? Visibility.Visible : Visibility.Collapsed;
         ((StackPanel)_small.Children[0]).Margin = new(song ? 6 : 18, 0, song ? 14 : 18, 0);
         var now = _title.Text + song + _app.Store.Now.VideoMode; if (now == _said) return; _said = now;
@@ -118,6 +118,8 @@ sealed class PillWindow : GlassWindow
         if (App.Quiet) return;
         Keyboard(true); Activate(); Native.SetForegroundWindow(Handle); FocusPage();
     }
+    /// <summary>For a key on another device: opens a page, and closes it when it is open already.</summary>
+    public void Flip(int tab) { if (IsOpen && _tab == tab) CloseUp(true); else Open(tab); }
     /// <param name="back">Give the keyboard back to the window that had it before</param>
     public void CloseUp(bool back)
     {

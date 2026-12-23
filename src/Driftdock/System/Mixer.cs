@@ -85,6 +85,36 @@ static class Mixer
     }
 }
 
+/// <summary>
+/// Turns the loudness into a row of waves: every beat starts in the middle and runs out to both sides. Made from how loud
+/// the PC is and nothing else, so no sound has to be recorded for it.
+/// </summary>
+sealed class Waves(int count)
+{
+    const int Memory = 64;
+    float _top = .1f, _last; int _step; readonly float[] _past = new float[Memory], _now = new float[count];
+    public IReadOnlyList<float> Now => _now;
+    /// <summary>The beat of this moment, 0 to 1.</summary>
+    public float Pulse { get; private set; }
+    public void Clear() { Array.Clear(_past); Array.Clear(_now); Pulse = _last = 0; }
+
+    /// <returns>True when something moved enough to draw it again</returns>
+    public bool Next(float loud)
+    {
+        loud = float.IsFinite(loud) ? Math.Clamp(loud, 0, 1) : 0; _step++; _top = Math.Max(Math.Max(loud, .02f), _top * .997f);
+        float part = loud < .002f ? 0 : loud / _top, hit = Math.Clamp(part * part * .75f + Math.Max(0, part - _last) * .8f, 0, 1); _last = part;
+        Pulse = hit > Pulse ? Pulse + (hit - Pulse) * .6f : Math.Max(hit, Pulse - .045f); if (Pulse < .005f) Pulse = 0;
+        _past[_step % Memory] = Pulse; bool moved = false;
+        for (int i = 0; i < count; i++)
+        {
+            float far = Math.Abs(i - (count - 1) / 2f) / (count / 2f), k = far * 32;
+            float v = _past[(_step - (int)(far * 16) + Memory) % Memory] * (1 - .5f * far) * (.62f + .38f * MathF.Sin(k * 1.35f + _step * .11f) * MathF.Cos(k * .53f - _step * .07f));
+            float b = _now[i] + (v - _now[i]) * (v > _now[i] ? .6f : .28f); if (b < .004f) b = 0; if (Math.Abs(b - _now[i]) > .001f) moved = true; _now[i] = b;
+        }
+        return moved;
+    }
+}
+
 /// <summary>Turns the loudness into four small bars that jump up fast and sink slowly. Quiet songs move as much as loud ones.</summary>
 sealed class Beat
 {

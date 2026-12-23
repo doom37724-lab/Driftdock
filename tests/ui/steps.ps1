@@ -57,6 +57,10 @@ function Range($name) { (Named $pillUi $name).GetCurrentPattern([Windows.Automat
 Press $pillUi "Music"; Check "each app has its own volume" (Until { $null -ne (Named $pillUi "Volume of Voice chat") }); Check "the panel grew for them" (Until { [W]::Height($pill) -gt 290 })
 (Range "Volume of Voice chat").SetValue(.25); Start-Sleep -Milliseconds 1700; Check "an app's volume stays where it was put" ([Math]::Abs((Range "Volume of Voice chat").Current.Value - .25) -lt .01); Check "and the others don't move" ([Math]::Abs((Range "Volume of Music player").Current.Value - .8) -lt .01)
 if ($Out) { Pic "Driftdock" "$Out\t-mixer.png" }
+function Order($line) { $c = New-Object IO.Pipes.NamedPipeClientStream(".", "Driftdock-Test-$((Get-Process -Id $PID).SessionId)", [IO.Pipes.PipeDirection]::InOut); try { $c.Connect(3000); $o = [Text.Encoding]::UTF8.GetBytes("$line`n"); $c.Write($o, 0, $o.Length); (New-Object IO.StreamReader($c)).ReadLine() | ConvertFrom-Json } finally { $c.Dispose() } }
+Check "D6Deck can turn one app up" ((Order "volume +15 voice").apps.Where({ $_.name -eq "Voice chat" })[0].level -in 39..41); Check "and hears when an app isn't there" (-not (Order "volume +5 nothing like it").ok)
+Check "D6Deck turns graphics off and on" (-not (Order "graphics").graphics -and (Order "graphics").graphics); Check "and picks the desktop picture" ((Order "scene ring").scene -eq "ring" -and (Settings).Scene -eq "Ring"); [void](Order "scene bars")
+[void](Order "open quick"); Check "and opens a page" (Until { $null -ne (Named $pillUi "Windows panel") -or $null -ne (Named $pillUi "Video mode") }); Check "nothing else gets through" ((Order "run notepad.exe").why -eq "unknown")
 Press $pillUi "Search"; Start-Sleep 1; Put $pillUi "What to search for" "notepad"; Check "finds Notepad" (Until { $null -ne (Named $pillUi "Notepad") })
 Start-Sleep 1; if ($Out) { Pic "Driftdock" "$Out\t-search.png" }
 Put $pillUi "What to search for" "12*4.5"; Check "search works out a sum" (Until { $null -ne (Named $pillUi "= 54") })

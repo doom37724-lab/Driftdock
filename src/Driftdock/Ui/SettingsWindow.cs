@@ -25,10 +25,14 @@ sealed class SettingsWindow : Window
         Switch("Driftdock's own Start menu", "Opens from the dock and with the Windows key. To notice that key, Driftdock checks whether a pressed key is the Windows key; nothing you type is kept. In full-screen games the key works as always.", s.OwnStart, v => app.Store.Set(x => x with { OwnStart = v }));
         Head("Pill");
         Switch("Shrink over maximized windows", "Leaves room for browser tabs. Move the mouse to the top to get the pill back.", s.TuckOverMaximized, v => app.Store.Set(x => x with { TuckOverMaximized = v }));
-        Switch("Move with the music", "Small bars next to the song title. They follow how loud your PC is; the sound itself is never listened to or kept.", s.MusicBars, v => app.Store.Set(x => x with { MusicBars = v }));
         Row("Shortcut", "Click the box and press the keys you want. Needs Ctrl or Alt.", Hotkey());
         Head("Look");
         Colours();
+        Head("Graphics");
+        Switch("Graphics", "The glass, and everything that moves with the music. Off makes plain dark bars that ask next to nothing of your graphics card. Also in the right-click menu of Start on the dock.", s.Graphics, v => app.Store.Set(x => x with { Graphics = v }));
+        Switch("Waves in the dock", "Behind your app icons while something plays.", s.DockWaves, v => app.Store.Set(x => x with { DockWaves = v }));
+        Switch("Bars in the pill", "Small bars next to the song title.", s.MusicBars, v => app.Store.Set(x => x with { MusicBars = v }));
+        Scenes();
         Head("Privacy");
         Switch("Remember what I copy", "Kept in memory only, and forgotten when Driftdock closes. Passwords that a password manager marks as private are never kept.", s.ClipboardOn, v => app.Store.Set(x => x with { ClipboardOn = v }));
         Switch("Video mode", "Hides your clipboard, files, reminders and window names while you record.", s.VideoMode, v => app.Store.Set(x => x with { VideoMode = v }));
@@ -55,6 +59,18 @@ sealed class SettingsWindow : Window
     {
         var c = new CheckBox { IsChecked = on, Cursor = Cursors.Hand }; System.Windows.Automation.AutomationProperties.SetName(c, title);
         c.Click += (_, _) => set(c.IsChecked == true); Row(title, about, c);
+    }
+
+    /// <summary>Which big picture shows on the desktop while something plays.</summary>
+    void Scenes()
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 2, 0, 0) }; var all = new List<(Scene scene, Button b)>();
+        foreach (var (scene, name) in new[] { (Scene.Off, "Off"), (Scene.Bars, "Bars"), (Scene.Glow, "Glow"), (Scene.Ring, "Ring") })
+        {
+            var b = Make.Button(Make.Text(name, 13), "Desktop music: " + name, () => { _app.Store.Set(x => x with { Scene = scene }); Mark(); }, false); b.Padding = new(14, 8, 14, 8); b.Margin = new(6, 0, 0, 0); row.Children.Add(b); all.Add((scene, b));
+        }
+        Mark(); Row("On the desktop", "A big picture behind your windows that moves with the music. It rests in full-screen games, behind maximized windows and on battery. It only follows how loud your PC is; the sound itself is never listened to or kept.", row);
+        void Mark() { foreach (var (scene, b) in all) b.Background = scene == _app.Store.Now.Scene ? new SolidColorBrush(Color.FromArgb(72, 255, 255, 255)) : Make.Brush("Field"); }
     }
 
     static readonly (string name, string left, string right)[] Ready =

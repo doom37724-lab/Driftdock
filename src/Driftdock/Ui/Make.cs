@@ -96,12 +96,16 @@ sealed class Wave : FrameworkElement
     static readonly Pen Rest = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(60, 255, 255, 255)), 3));
     static Pen Frozen(Pen p) { p.StartLineCap = p.EndLineCap = PenLineCap.Round; p.Freeze(); return p; }
     public double Part, Phase, Height01 = 1;
-    public event Action<double>? Moved;
+    /// <summary>Where the line is being dragged to. The song only jumps there when the mouse button is let go.</summary>
+    public double? Held { get; private set; }
+    /// <summary>False for a player that can't jump to another place in the song.</summary>
+    public bool Free;
+    public event Action<double>? Moved; public event Action? Dragged;
     public Wave() { Height = 24; SetResourceReference(InkProperty, "Fade"); Cursor = Cursors.Hand; }
 
     protected override void OnRender(DrawingContext d)
     {
-        double w = ActualWidth, y = ActualHeight / 2, x = Math.Clamp(Part, 0, 1) * w;
+        double w = ActualWidth, y = ActualHeight / 2, x = Math.Clamp(Held ?? Part, 0, 1) * w;
         d.DrawRectangle(Brushes.Transparent, null, new(0, 0, w, ActualHeight));
         if (x + 8 < w) d.DrawLine(Rest, new(x + 8, y), new(w, y));
         if (x > 3)
@@ -119,5 +123,9 @@ sealed class Wave : FrameworkElement
         d.DrawRoundedRectangle(Brushes.White, null, new(x - 2, y - 8, 4, 16), 2, 2);
         double Y(double i) => y + Math.Sin(i / 5.2 - Phase) * 3.2 * Height01;
     }
-    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { if (ActualWidth > 0) Moved?.Invoke(Math.Clamp(e.GetPosition(this).X / ActualWidth, 0, 1)); e.Handled = true; }
+    void Hold(MouseEventArgs e) { Held = Math.Clamp(e.GetPosition(this).X / ActualWidth, 0, 1); InvalidateVisual(); Dragged?.Invoke(); }
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { if (Free && ActualWidth > 0 && CaptureMouse()) Hold(e); e.Handled = true; }
+    protected override void OnMouseMove(MouseEventArgs e) { if (Held is not null && IsMouseCaptured) Hold(e); base.OnMouseMove(e); }
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { if (Held is { } to) { Moved?.Invoke(to); Held = null; } ReleaseMouseCapture(); e.Handled = true; }
+    protected override void OnLostMouseCapture(MouseEventArgs e) { Held = null; InvalidateVisual(); base.OnLostMouseCapture(e); }
 }

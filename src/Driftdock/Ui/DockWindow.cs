@@ -25,7 +25,7 @@ sealed class DockWindow : GlassWindow
         s.MouseRightButtonUp += (_, e) =>
         {
             e.Handled = true; var m = new ContextMenu { PlacementTarget = s, Placement = System.Windows.Controls.Primitives.PlacementMode.Top, VerticalOffset = -8 };
-            m.Items.Add(Make.Item("Windows' own Start menu", () => Native.Press(0x5B))); m.Items.Add(Make.Item("Power user menu (Windows key + X)", () => Native.Press(0x5B, 0x58))); m.Items.Add(Make.Item("Driftdock settings", app.OpenSettings));
+            m.Items.Add(Make.Item("Windows' own Start menu", () => Native.Press(0x5B))); m.Items.Add(Make.Item("Power user menu (Windows key + X)", () => Native.Press(0x5B, 0x58))); m.Items.Add(Make.Item(app.Store.Now.Graphics ? "Turn graphics off" : "Turn graphics on", () => app.Store.Set(x => x with { Graphics = !x.Graphics }))); m.Items.Add(Make.Item("Driftdock settings", app.OpenSettings));
             Native.SetForegroundWindow(Handle); m.IsOpen = true;
         };
         _bar.Children.Add(s);
@@ -99,6 +99,9 @@ sealed class DockWindow : GlassWindow
         if (away) { Shape(new((SystemParameters.PrimaryScreenWidth - 120) / 2, WinH - 6, 120, 6), 3, ms); return; }
         if (_bar.ActualWidth > 0) Shape(new((SystemParameters.PrimaryScreenWidth - _bar.ActualWidth) / 2, WinH - Gap - BarH, _bar.ActualWidth, BarH), 17, ms);
     }
+
+    /// <summary>The waves behind the icons, while a song plays.</summary>
+    public void Wave(IReadOnlyList<float>? v) { if (Shown && !_away || v is null) Waves(v); }
 
     public void Minute()
     {

@@ -82,8 +82,12 @@ abstract class GlassWindow : Window
             Native.SetWindowRgn(h, Native.CreateRectRgn((int)(r.X * Scale) - 1, (int)(r.Y * Scale) - 1, (int)Math.Ceiling(r.Right * Scale) + 1, (int)Math.Ceiling(r.Bottom * Scale) + 1), true);
     }
 
+    /// <summary>Graphics are off: plain dark bars instead of glass.</summary>
+    public static bool Plain;
+    protected void Waves(IReadOnlyList<float>? v) => _glass?.Wave(v);
     public void Colours(Scheme s)
     {
+        if (Plain) s = s with { Cover = 246 }; _glass?.Blur(!Plain); _glass?.Ink(s.Accent, s.Accent2);
         _glass?.Tint(global::Windows.UI.Color.FromArgb(s.Cover, s.Tint.R, s.Tint.G, s.Tint.B), global::Windows.UI.Color.FromArgb(s.Cover, s.Tint2.R, s.Tint2.G, s.Tint2.B));
         byte M(byte c) => (byte)(255 - (255 - c) * .35);   // the light edge picks up a little of the colour
         _glass?.Edge(global::Windows.UI.Color.FromArgb(105, M(s.Accent.R), M(s.Accent.G), M(s.Accent.B)), global::Windows.UI.Color.FromArgb(34, M(s.Accent.R), M(s.Accent.G), M(s.Accent.B)));

@@ -35,7 +35,7 @@ public sealed class FilesApp : Application
 
     FilesApp(string? start)
     {
-        _start = start;
+        _start = start; Drag.Everywhere();
         DispatcherUnhandledException += (_, e) => { Log.Write("Unexpected problem in the file window", e.Exception); e.Handled = true; if (_win is null) Shutdown(); else _win.Say("Something went wrong there."); };
     }
 

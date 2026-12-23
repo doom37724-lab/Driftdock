@@ -80,7 +80,7 @@ sealed class MusicTab(App app) : Tab(app)
         line.Children.Add(_at.At(0, 0)); line.Children.Add(_wave.At(0, 1)); line.Children.Add(_left.At(0, 2));
         var all = new StackPanel(); all.Children.Add(top); all.Children.Add(line);
         var head = Make.Text("Volume of each app", 12, "Faint"); head.Margin = new(6, 10, 0, 6); _mix.Children.Add(head); _mix.Children.Add(new ScrollViewer { Content = _apps, MaxHeight = 190, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false }); _mix.Visibility = Visibility.Collapsed; all.Children.Add(_mix);
-        _wave.Moved += p => { if (App.Media.Now is { CanSeek: true } s) App.Media.Seek(s.Length * p); };
+        _wave.Moved += p => { if (App.Media.Now is { CanSeek: true } s) App.Media.Seek(s.Length * p); }; _wave.Dragged += Place;
         _beat.Tick += (_, _) => { _wave.Phase += .16; Place(); _wave.InvalidateVisual(); };
         _slow.Tick += (_, _) => { Volume(); Mix(); };
         return all;
@@ -101,13 +101,14 @@ sealed class MusicTab(App app) : Tab(app)
         Make.Fill(_cover, App.Media.Cover); _note.Visibility = App.Media.Cover is null ? Visibility.Visible : Visibility.Collapsed;
         _play.Text = s?.Playing == true ? "\uE769" : "\uE768"; _buttons.IsEnabled = any;
         _wave.Height01 = s?.Playing == true ? 1 : .0; _beat.IsEnabled = s?.Playing == true;
-        _wave.Cursor = s?.CanSeek == true ? Cursors.Hand : Cursors.Arrow;
+        _wave.Free = s?.CanSeek == true; _wave.Cursor = s?.CanSeek == true ? Cursors.Hand : Cursors.Arrow;
         Place(); _wave.InvalidateVisual();
     }
     string _a = "", _b = "";
     void Place()
     {
         var s = App.Media.Now; var at = s?.Position(DateTimeOffset.Now) ?? default; bool known = s is not null && s.Length > TimeSpan.Zero;
+        if (known && _wave.Held is { } h) at = s!.Length * h;   // while dragging, the times show where it would go
         _wave.Part = known ? at / s!.Length : 0;
         string a = known ? T(at) : "", b = known ? "-" + T(s!.Length - at) : "";
         if (a != _a) _at.Text = _a = a;   // only touch the text when it really changed

@@ -23,6 +23,7 @@ sealed class App : Application
 
     public Store Store { get; } = new(); public Clips Clips { get; } = new(); public Media Media { get; } public Updates Updates { get; } = new(); public Links Links { get; } = new(); public Weather Weather { get; } = new(null, Test);
     public PillWindow Pill { get; private set; } = null!; public Release? NewVersion { get; private set; }
+    public DockWindow? Dock => _dock; Stage _stage = null!; bool _graphics = true;
     DockWindow? _dock; nint _dockH; SettingsWindow? _settings; readonly Files.Keeper _keeper = new(); Front _front; int _seconds; Process? _guard; DateTime _guardTried; int _guardFails;
     readonly DispatcherTimer _tick = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) }, _soon = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(120) };
     Native.WinEventProc? _onEvent; readonly List<nint> _hooks = []; nint _hwnd; uint _taskbarMade; int _minute = -1; DateTime _coloursAt, _peekUntil; bool _peek, _reading; Scheme _scheme = Scheme.Neutral;
@@ -61,10 +62,11 @@ sealed class App : Application
     {
         base.OnStartup(e);
         Resources = new ResourceDictionary { Source = new("pack://application:,,,/Driftdock;component/Ui/Styles.xaml") };
-        Clips.On = Store.Now.ClipboardOn && !Quiet;
+        Clips.On = Store.Now.ClipboardOn && !Quiet; Drag.Everywhere(); _stage = new(this); _graphics = Store.Now.Graphics; GlassWindow.Plain = !_graphics; Media.Changed += () => _stage.Look(_front);
         Pill = new(this); Pill.SourceInitialized += (_, _) => { _hwnd = new WindowInteropHelper(Pill).Handle; HwndSource.FromHwnd(_hwnd).AddHook(Message); Native.AddClipboardFormatListener(_hwnd); };
         Pill.Show(); _taskbarMade = Native.RegisterWindowMessageW("TaskbarCreated");
         if (!Quiet && !Test) Native.RegisterHotKey(_hwnd, 2, 0x4000, WinKey.Signal);   // this signal also lets the menu take the keyboard
+        _knocks = !Quiet && !Test && Native.RegisterHotKey(_hwnd, 3, 0x4000, WinKey.Knock); _remote = new(Remote_); _remote.Start();
         if (!Quiet) SetHotkey(Store.Now.HotkeyMods, Store.Now.HotkeyKey);
         if (Demo) { Media.Pretend(); foreach (var t in new[] { "https://github.com/doom37724-lab/Driftdock", "Pick up bread, milk and a birthday card", "#F05C62" }) Clips.Add(new(t, null, null, DateTime.Now)); }
         Links.Changed += () => Dispatcher.BeginInvoke(() => _dock?.Minute());
@@ -111,7 +113,7 @@ sealed class App : Application
         _tick.Stop(); SystemEvents.UserPreferenceChanged -= Preference;
         foreach (var h in _hooks) Native.UnhookWinEvent(h);
         if (!Quiet) Taskbar.Show();   // and the guard does it again
-        WinKey.On = false; _keeper.Dispose();
+        WinKey.On = false; _keeper.Dispose(); _stage.Dispose(); _remote?.Dispose();
         base.OnExit(e);
     }
 
@@ -136,6 +138,8 @@ sealed class App : Application
             Soon();
         }
         else if (!s.DockOn && _dock is not null) { _dock.Close(); _dock = null; }
+        if (_graphics != s.Graphics) { _graphics = s.Graphics; GlassWindow.Plain = !_graphics; Pill.Colours(_scheme); _dock?.Colours(_scheme); _start?.Colours(_scheme); }
+        if (!s.DockWaves) _dock?.Wave(null);
         Search.Favourites = s.VideoMode ? [] : s.Sites;
         _dock?.Sky(); Strip(); if (_scheme == default || (s.Colours, s.ColourLeft, s.ColourRight) != _coloursUsed) Colours(); Look();
     }
@@ -150,6 +154,7 @@ sealed class App : Application
     {
         if (msg == 0x31D) Clips.Copied();
         else if (msg == 0x312 && w == 2) ToggleStart(false);
+        else if (msg == 0x312 && w == 3) { var k = _knock; _knock = null; k?.Invoke(); }
         else if (msg == 0x312) Pill.Toggle();
         else if (msg == _taskbarMade) { Look(); Strip(); }   // Explorer restarted
         else if (msg == 0x1A && w == 0x2F) Dispatcher.BeginInvoke(Strip);   // the taskbar became taller, or started to hide itself
@@ -199,6 +204,7 @@ sealed class App : Application
         bool back = show && !Pill.Shown;
         Pill.Shown = show; Pill.Tuck(f == Front.Maximized && Store.Now.TuckOverMaximized);
         if (_dock is not null) { _dock.Shown = show && !_peek; _dock.Tuck(f == Front.Maximized && Store.Now.DockTuck); }
+        _stage.Look(f);
         if (back) Soon();
         bool hide = HideBar; if (hide != _hid) { _hid = hide; _guardFails = 0; Taskbar.Afresh(); Strip(); }
         bool guarded = (hide || WantsGuard) && Guarded();   // with the taskbar in sight too: the guard also opens Driftdock again
@@ -250,6 +256,31 @@ sealed class App : Application
         _ = Task.Run(() => _keeper.Look(wanted, quiet));
     }
 
+    Remote? _remote; bool _knocks; Action? _knock;
+    /// <summary>Does something that needs the keyboard, although another window has it.</summary>
+    void WithKeyboard(Action a) { if (!_knocks) { a(); return; } _knock = a; Native.Press(WinKey.Knock); }
+    /// <summary>An order from D6Deck. Comes in on a thread of its own; the answer always tells how things are now.</summary>
+    object Remote_(Order o)
+    {
+        List<AppSound> apps = Mixer.Read(); bool ok = true;
+        if (o.What is Ask.Volume or Ask.Mute)
+        {
+            if (Remote.Find(apps, o.App) is not { } a) ok = false;
+            else { if (o.What == Ask.Mute) Mixer.Set(a.Key, null, !a.Muted); else Mixer.Set(a.Key, Math.Clamp(a.Level + o.Step / 100f, 0, 1), o.Step > 0 ? false : null); apps = Mixer.Read(); }
+        }
+        return Dispatcher.Invoke<object>(() =>
+        {
+            if (o.What is Ask.Open or Ask.Start && _front == Front.FullScreen) ok = false;   // never over a game
+            else if (o.What == Ask.Open) WithKeyboard(() => Pill.Flip(o.Page));
+            else if (o.What == Ask.Start) WithKeyboard(() => ToggleStart(false));
+            else if (o.What == Ask.Graphics) Store.Set(s => s with { Graphics = !s.Graphics });
+            else if (o.What == Ask.Video) Store.Set(s => s with { VideoMode = !s.VideoMode });
+            else if (o.What == Ask.Scene) Store.Set(s => s with { Scene = o.Scene ?? (Scene)(((int)s.Scene + 1) % 4) });
+            var n = Store.Now; var f = n.VideoMode || n.Weather is null ? null : Weather.Now;
+            return new { ok, graphics = n.Graphics, scene = n.Scene.ToString().ToLowerInvariant(), video = n.VideoMode, weather = f is null ? null : new { now = f.Now, words = f.Words, sky = f.Sky.ToString().ToLowerInvariant(), light = f.Light }, apps = apps.Select(a => new { name = a.Name, level = (int)Math.Round(a.Level * 100), muted = a.Muted }) };
+        }, DispatcherPriority.Normal, default, TimeSpan.FromSeconds(1.5));
+    }
+
     static string FilesExe => Path.Combine(AppContext.BaseDirectory, "DriftdockFiles.exe");
     /// <summary>Puts the file window on the dock, next to File Explorer, the first time only.</summary>
     void PinFiles()
@@ -273,7 +304,7 @@ sealed class App : Application
         Scheme got; try { got = await Task.Run(() => Wallpaper.Read(s)); } catch (Exception ex) when (ex is ExternalException) { Log.Write("Could not read the wallpaper colours", ex); return; }
         if (asked != _coloursUsed || got == _scheme) return;   // changed again meanwhile, or nothing new
         _scheme = got;
-        Make.Colours(_scheme); Pill.Colours(_scheme); _dock?.Colours(_scheme); _start?.Colours(_scheme);
+        _stage.Colours(_scheme); Make.Colours(_scheme); Pill.Colours(_scheme); _dock?.Colours(_scheme); _start?.Colours(_scheme);
     }
 
     public void ToggleMic() { Audio.SetMicMuted(Audio.MicMuted != true); _dock?.Minute(); if (!Pill.IsOpen && !Quiet && LastFront != 0) Native.SetForegroundWindow(LastFront); }

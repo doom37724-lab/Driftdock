@@ -32,6 +32,12 @@ public sealed record Settings
     public Spot? Weather { get; init; }
     /// <summary>Small bars in the closed pill that move with the sound.</summary>
     public bool MusicBars { get; init; } = true;
+    /// <summary>Glass and everything that moves with the music. Off: plain bars that ask next to nothing of the graphics card.</summary>
+    public bool Graphics { get; init; } = true;
+    /// <summary>Waves inside the dock while a song plays.</summary>
+    public bool DockWaves { get; init; } = true;
+    /// <summary>The big picture on the desktop while a song plays.</summary>
+    public Scene Scene { get; init; } = Scene.Bars;
     /// <summary>Keep a list of file names and sizes, for instant search. Off deletes it.</summary>
     public bool FileList { get; init; } = true;
     /// <summary>The file window was put on the dock once. Taken off by its owner, it stays off.</summary>
@@ -48,6 +54,8 @@ public sealed record Settings
     public List<Pin>? StartPins { get; init; }
     public List<Reminder> Reminders { get; init; } = [];
 }
+
+public enum Scene { Off, Bars, Glow, Ring }
 
 /// <summary>Settings and reminders in one small file. Written to a side file first, so a crash can't leave half a file.</summary>
 public sealed class Store

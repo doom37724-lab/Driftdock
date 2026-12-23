@@ -77,3 +77,41 @@ public class WeatherTests
         var w = new Weather(() => new Net(_ => null, asked)); w.Look(new("1", "x", 1, 1)); await Task.Delay(150); Assert.True(w.Failed); Assert.Null(w.Now);
     }
 }
+
+public class DragTests
+{
+    [Theory] [InlineData(6.5, 0)] [InlineData(106.5, 1)] [InlineData(56.5, .5)] [InlineData(-40, 0)] [InlineData(900, 1)] public void TheDotIsUnderTheMouse(double x, double v) => Assert.Equal(v, Driftdock.Ui.Drag.Value(x, 0, 1, 113, 13), 6);
+    [Fact] public void ThereAndBack() { for (double v = 0; v <= 359; v += 7) Assert.Equal(v, Driftdock.Ui.Drag.Value(Driftdock.Ui.Drag.Place(v, 0, 359, 240, 17), 0, 359, 240, 17), 6); Assert.Equal(0, Driftdock.Ui.Drag.Value(5, 0, 1, 3, 13)); }
+}
+
+public class WavesTests
+{
+    [Fact] public void SilenceIsFlatAndNeedsNoDrawing() { var w = new Waves(64); for (int i = 0; i < 200; i++) w.Next(i < 60 ? .5f : 0); Assert.All(w.Now, x => Assert.Equal(0, x)); Assert.False(w.Next(0)); }
+    [Fact] public void TheSameOnBothSidesAndInItsBox() { var w = new Waves(64); foreach (var f in Enumerable.Range(0, 300).Select(i => i % 9 == 0 ? float.NaN : i % 7 / 5f)) { w.Next(f); for (int i = 0; i < 64; i++) { Assert.InRange(w.Now[i], 0, 1); Assert.Equal(w.Now[i], w.Now[63 - i], 4); } } }
+    [Fact] public void ABeatRunsOutwards() { var w = new Waves(64); for (int i = 0; i < 3; i++) w.Next(1); Assert.True(w.Now[32] > .2f); Assert.True(w.Now[2] < .05f); }
+    [Fact] public void RestsWhenItShould()
+    {
+        var s = new Settings(); Assert.True(Driftdock.Ui.Stage.May(s, true, Front.Normal, false)); Assert.False(Driftdock.Ui.Stage.May(s, false, Front.Normal, false)); Assert.False(Driftdock.Ui.Stage.May(s, true, Front.FullScreen, false)); Assert.False(Driftdock.Ui.Stage.May(s, true, Front.Normal, true));
+        Assert.False(Driftdock.Ui.Stage.May(s with { Graphics = false }, true, Front.Normal, false)); Assert.False(Driftdock.Ui.Stage.May(s with { DockWaves = false, Scene = Scene.Off }, true, Front.Normal, false));
+    }
+}
+
+public class RemoteTests
+{
+    [Theory] [InlineData("status", Ask.Status)] [InlineData(" graphics ", Ask.Graphics)] [InlineData("start", Ask.Start)] [InlineData("video", Ask.Video)] [InlineData("scene", Ask.Scene)] public void Plain(string line, Ask a) => Assert.Equal(new Order(a), Remote.Read(line));
+    [Fact] public void WithMore()
+    {
+        Assert.Equal(new Order(Ask.Open, 5), Remote.Read("open weather")); Assert.Equal(new Order(Ask.Volume, Step: -5, App: "Voice chat"), Remote.Read("volume -5 Voice chat")); Assert.Equal(new Order(Ask.Mute, App: "Steam Web Helper"), Remote.Read("mute Steam Web Helper")); Assert.Equal(Scene.Ring, Remote.Read("scene ring")?.Scene);
+    }
+    [Theory] [InlineData("")] [InlineData("open")] [InlineData("open C:\\Windows\\notepad.exe")] [InlineData("open https://evil.com")] [InlineData("run cmd")] [InlineData("scene 77")] [InlineData("scene 2")] [InlineData("volume 5")] [InlineData("volume 900 x")] [InlineData("mute")] [InlineData("graphics off now")] public void NothingElse(string line) => Assert.Null(Remote.Read(line));
+    [Fact] public void TooLong() => Assert.Null(Remote.Read("mute " + new string('a', 300)));
+    [Fact] public async Task AnswersOneAfterTheOther()
+    {
+        using var r = new Remote(o => new { ok = true, what = o.What.ToString() }); r.Start();
+        foreach (var (line, want) in new[] { ("status\n", "Status"), ("nonsense\n", "unknown"), ("open music\n", "Open") })
+        {
+            await using var c = new System.IO.Pipes.NamedPipeClientStream(".", Remote.Name, System.IO.Pipes.PipeDirection.InOut); await c.ConnectAsync(5000); await c.WriteAsync(Encoding.UTF8.GetBytes(line));
+            using var read = new System.IO.StreamReader(c); Assert.Contains(want, await read.ReadLineAsync());
+        }
+    }
+}

@@ -2,6 +2,17 @@
 
 Every version on GitHub is listed here, newest first. Downloads are on the [Releases page](https://github.com/doom37724-lab/Driftdock/releases).
 
+## 0.6.0
+
+### Added
+- **Music graphics:** waves inside the dock, and a big picture on the desktop that moves with the music: Bars, Glow or Ring. They rest in full-screen games, behind maximized windows and on battery.
+- **A Graphics switch** in Settings, and in the right-click menu of Start on the dock. Off gives plain dark bars without glass or movement.
+- **Works with [D6Deck](https://github.com/doom37724-lab/D6Deck):** keys on a Fifine D6 can open pages, switch graphics and turn one app up or down. It needs D6Deck 1.7 or newer.
+
+### Fixed
+- **Every slider can be dragged**, from anywhere on its line. Before, only the small dot itself could be dragged.
+- The line that shows where the song is can be dragged too.
+
 ## 0.5.0
 
 ### Added

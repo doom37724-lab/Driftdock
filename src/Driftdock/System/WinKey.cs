@@ -23,6 +23,8 @@ static class WinKey
 
     /// <summary>Two key codes no keyboard has. The first, pressed during the Windows key, keeps Windows' own Start closed; the second tells the app to open its own.</summary>
     const byte Mask = 0xE8; public const byte Signal = 0x9F;
+    /// <summary>A third one, pressed by Driftdock itself: Windows only lets a program take the keyboard right after a key was meant for it.</summary>
+    public const byte Knock = 0x9E;
     static Thread? _thread; static uint _id; static Hook? _hook; static bool _down, _alone; static uint _last;
 
     public static bool On

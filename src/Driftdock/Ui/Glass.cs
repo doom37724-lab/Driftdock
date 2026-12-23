@@ -23,14 +23,20 @@ sealed class Glass : IDisposable
     static Compositor? _compositor;
     static nint _queue;
     /// <summary>One compositor for the whole app; it needs a Windows dispatcher queue on this thread first.</summary>
-    static Compositor Shared()
+    internal static Compositor Shared()
     {
         if (_compositor is not null) return _compositor;
         if (_queue == 0) Marshal.ThrowExceptionForHR(CreateDispatcherQueueController(new() { Size = 12, ThreadType = 2, Apartment = 0 }, out _queue));
         return _compositor = new Compositor();
     }
 
-    readonly Compositor _c = Shared();
+    internal static DesktopWindowTarget Target(Compositor c, nint hwnd)
+    {
+        var interop = (ICompositorDesktopInterop)Marshal.GetObjectForIUnknown(((WinRT.IWinRTObject)c).NativeObject.ThisPtr);
+        interop.CreateDesktopWindowTarget(hwnd, false, out var raw); var t = DesktopWindowTarget.FromAbi(raw); Marshal.Release(raw); return t;
+    }
+
+    readonly Compositor _c = Shared(); readonly SpriteVisual _blur; Bars? _bars; (Sys.Rgb a, Sys.Rgb b) _ink; Vector4 _box;
     readonly DesktopWindowTarget _target;
     readonly CompositionRoundedRectangleGeometry _clip, _edgeShape;
     readonly CompositionColorGradientStop _left, _right;
@@ -45,17 +51,14 @@ sealed class Glass : IDisposable
         int noBorder = unchecked((int)0xFFFFFFFE); DwmSetWindowAttribute(hwnd, 34, ref noBorder, 4);
         var m = new MARGINS { L = -1, R = -1, T = -1, B = -1 }; DwmExtendFrameIntoClientArea(hwnd, ref m);
 
-        var unk = ((WinRT.IWinRTObject)_c).NativeObject.ThisPtr;
-        var interop = (ICompositorDesktopInterop)Marshal.GetObjectForIUnknown(unk);
-        interop.CreateDesktopWindowTarget(hwnd, false, out var raw);
-        _target = DesktopWindowTarget.FromAbi(raw); Marshal.Release(raw);
+        _target = Target(_c, hwnd);
 
         var root = _c.CreateContainerVisual(); root.RelativeSizeAdjustment = Vector2.One;
         _body = _c.CreateContainerVisual(); _body.RelativeSizeAdjustment = Vector2.One;
         _clip = _c.CreateRoundedRectangleGeometry();
         _body.Clip = _c.CreateGeometricClip(_clip);
 
-        var blur = _c.CreateSpriteVisual(); blur.RelativeSizeAdjustment = Vector2.One; blur.Brush = _c.CreateHostBackdropBrush();
+        var blur = _blur = _c.CreateSpriteVisual(); blur.RelativeSizeAdjustment = Vector2.One; blur.Brush = _c.CreateHostBackdropBrush();
         var tint = _c.CreateSpriteVisual(); tint.RelativeSizeAdjustment = Vector2.One; var wash = _c.CreateLinearGradientBrush(); wash.StartPoint = new(0, 0); wash.EndPoint = new(1, 0); tint.Brush = wash;
         wash.ColorStops.Add(_left = _c.CreateColorGradientStop(0, Color.FromArgb(170, 15, 17, 22))); wash.ColorStops.Add(_right = _c.CreateColorGradientStop(1, Color.FromArgb(170, 15, 17, 22)));
         _body.Children.InsertAtTop(blur); _body.Children.InsertAtTop(tint);
@@ -87,12 +90,23 @@ sealed class Glass : IDisposable
             var a = _c.CreateScalarKeyFrameAnimation(); a.Duration = time; a.InsertKeyFrame(1, to, _c.CreateCubicBezierEasingFunction(new(.2f, .9f), new(.25f, 1f))); s.StartAnimation("Offset", a);
         }
     }
+    /// <summary>Without the blur Windows has almost nothing to draw here.</summary>
+    public void Blur(bool on) => _blur.IsVisible = on;
+    public void Ink(Sys.Rgb a, Sys.Rgb b) { _ink = (a, b); _bars?.Colours(a, b); }
+    /// <summary>Waves standing on the bottom of the glass, behind the icons. Null takes them away.</summary>
+    public void Wave(IReadOnlyList<float>? v)
+    {
+        if (v is null) { if (_bars is not null) _bars.Root.IsVisible = false; return; }
+        if (_bars is null) { _bars = new(_c, Stage.Bars, 125); _bars.Colours(_ink.a, _ink.b); _body.Children.InsertAtTop(_bars.Root); Stand(); }
+        _bars.Root.IsVisible = true; _bars.Set(v);
+    }
+    void Stand() => _bars?.Place(_box.X, _box.Y + _box.W * .12f, _box.Z, _box.W * .88f);
     public void Edge(Color top, Color bottom) { _edgeTop.Color = top; _edgeBottom.Color = bottom; }
 
     /// <summary>Moves the glass to a new place and size (in real pixels). Zero time means at once.</summary>
     public void Shape(float x, float y, float w, float h, float radius, float all, TimeSpan time)
     {
-        Spread(x, w, all, time);
+        Spread(x, w, all, time); _box = new(x, y, w, h); Stand();
         var r = new Vector2(Math.Min(radius, Math.Min(w, h) / 2));
         Go(_clip, new(x, y), new(w, h), r, time);
         Go(_edgeShape, new(x + .6f, y + .6f), new(w - 1.2f, h - 1.2f), r - new Vector2(.6f), time);
