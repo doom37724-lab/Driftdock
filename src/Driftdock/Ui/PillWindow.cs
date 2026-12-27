@@ -112,13 +112,13 @@ sealed class PillWindow : GlassWindow
     {
         if (tab >= 0 && IsOpen) { Go(tab); return; }
         if (IsOpen || !Shown) return;
-        _before = Native.GetForegroundWindow(); _leave.Stop();
+        _before = Native.GetForegroundWindow(); Native.GetWindowThreadProcessId(_before, out var pid); if (pid == Environment.ProcessId) _before = _app.LastFront; _leave.Stop();   // from the dock: back to the app, not to the dock
         if (tab >= 0) _tab = tab;
         Page(); Show(Look.Open, 380);
         if (App.Quiet) return;
         Keyboard(true); Activate(); Native.SetForegroundWindow(Handle); FocusPage();
     }
-    (DateTime at, int tab) _closed;
+    (DateTime at, int tab) _closed; public double SinceClosed => (DateTime.UtcNow - _closed.at).TotalMilliseconds;
     /// <summary>For the buttons on the dock: the press already closed an open page, and must not open it again.</summary>
     public void FromDock(int tab) { if (_closed.tab != tab || DateTime.UtcNow - _closed.at > TimeSpan.FromMilliseconds(350)) Open(tab); }
     /// <summary>For a key on another device: opens a page, and closes it when it is open already.</summary>

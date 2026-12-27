@@ -45,9 +45,9 @@ static class AppWindows
         if (target.EndsWith(@"\steamwebhelper.exe", StringComparison.OrdinalIgnoreCase) && target.IndexOf(@"\bin\cef\", StringComparison.OrdinalIgnoreCase) is var cut and > 0 && File.Exists(target[..cut] + @"\steam.exe")) return target[..cut] + @"\steam.exe";
         if (Path.GetDirectoryName(target) is not { } folder || !IsVersion(Path.GetFileName(folder), out _) || Path.GetDirectoryName(folder) is not { } home) return target;
         var name = Path.GetFileName(target); var starter = Path.Combine(home, name); if (File.Exists(starter)) return starter; if (File.Exists(target)) return target;
-        try { return Directory.EnumerateDirectories(home, "app-*").Select(d => (d, ok: IsVersion(Path.GetFileName(d), out var v), v)).Where(x => x.ok && File.Exists(Path.Combine(x.d, name))).OrderByDescending(x => x.v).Select(x => Path.Combine(x.d, name)).FirstOrDefault() ?? target; }
+        try { return Directory.EnumerateDirectories(home).Select(d => (d, ok: IsVersion(Path.GetFileName(d), out var v), v)).Where(x => x.ok && File.Exists(Path.Combine(x.d, name))).OrderByDescending(x => x.v).Select(x => Path.Combine(x.d, name)).FirstOrDefault() ?? target; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return target; }
-        static bool IsVersion(string f, out Version? v) { v = null; return f.StartsWith("app-", StringComparison.OrdinalIgnoreCase) && Version.TryParse(f[4..], out v); }
+        static bool IsVersion(string f, out Version? v) { v = null; foreach (var s in new[] { "app-", "phoenix-" }) if (f.StartsWith(s, StringComparison.OrdinalIgnoreCase) && Version.TryParse(f[s.Length..], out v)) return true; return false; }   // Discord uses both
     }
 
     public static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);

@@ -186,6 +186,7 @@ public class MenuTests
         try
         {
             string starter = At("Discord", "Discord.exe"), old = System.IO.Path.Combine(d, "Discord", "app-1.0.9", "Discord.exe"); Assert.Equal(starter, AppWindows.Stable(old)); Assert.Equal(starter, AppWindows.Stable(At("Discord", "app-1.0.10", "Discord.exe"))); Assert.Equal(starter, AppWindows.Stable(starter));
+            Assert.Equal(starter, AppWindows.Stable(At("Discord", "phoenix-2.0.102170", "Discord.exe")));
             At("Other", "app-1.9.0", "Other.exe"); var newest = At("Other", "app-1.10.0", "Other.exe"); Assert.Equal(newest, AppWindows.Stable(System.IO.Path.Combine(d, "Other", "app-1.2.0", "Other.exe")));   // 10 is more than 9
             var gone = System.IO.Path.Combine(d, "None", "app-1.0", "None.exe"); Assert.Equal(gone, AppWindows.Stable(gone)); var plain = At("app-store", "Shop.exe"); Assert.Equal(plain, AppWindows.Stable(plain));
             var helper = At("Steam", "bin", "cef", "cef.win64", "steamwebhelper.exe"); Assert.Equal(helper, AppWindows.Stable(helper)); var steam = At("Steam", "steam.exe"); Assert.Equal(steam, AppWindows.Stable(helper));

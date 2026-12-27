@@ -47,9 +47,10 @@ sealed class StartWindow : GlassWindow
 
     // ---- open and close
     /// <param name="click">From the dock: that click already closed an open menu, and must not open it again</param>
-    bool Used => DateTime.UtcNow - _opened > TimeSpan.FromMilliseconds(800);
+    bool Long => Age > 2500;   // on a busy PC the one of Windows can come up more than a second after ours
+    public double SinceClosed => (DateTime.UtcNow - _closed).TotalMilliseconds;
     /// <summary>The Windows key was pressed to close this menu. One that only just came up was pushed away by the one of Windows, and has to come back.</summary>
-    public bool WantsClosed => IsOpen ? Used : _wasUsed && DateTime.UtcNow - _closed < TimeSpan.FromMilliseconds(600);
+    public bool WantsClosed => IsOpen ? Long : _wasUsed && DateTime.UtcNow - _closed < TimeSpan.FromMilliseconds(600);
     public double Age => (DateTime.UtcNow - _opened).TotalMilliseconds;
     /// <summary>Opens it, or gives it the keyboard back when it is open already.</summary>
     public void Ensure() { if (!IsOpen) Open(); else if (!App.Quiet) { Keyboard(true); Activate(); Native.SetForegroundWindow(Handle); _box.Focus(); } }
@@ -85,7 +86,7 @@ sealed class StartWindow : GlassWindow
     /// <param name="back">Give the keyboard back to the window that had it before</param>
     public void Close(bool back)
     {
-        if (!IsOpen) return; _wasUsed = Used; IsOpen = false; _closed = DateTime.UtcNow; _turn++; _wait.Stop(); _all.CacheMode = new BitmapCache(Scale); Make.Fade(_all, 0, 90); Rise(Way, 110); Appear(false, Way, 110); _hide.Start(); Keyboard(false);
+        if (!IsOpen) return; _wasUsed = back || Long; IsOpen = false; _closed = DateTime.UtcNow; _turn++; _wait.Stop(); _all.CacheMode = new BitmapCache(Scale); Make.Fade(_all, 0, 90); Rise(Way, 110); Appear(false, Way, 110); _hide.Start(); Keyboard(false);
         if (back && !App.Quiet && _before != 0 && Native.IsWindow(_before)) Native.SetForegroundWindow(_before); _app.TidySoon(); _ = Task.Run(Driftdock.Files.Lists.Close);
     }
     void Go(Found f) { if (!IsOpen) return; if (f.Answer is { } a) { Clips.Copy(a); Close(true); return; } Close(false); if (f.Site is { } w) { AppWindows.Start(w.Url); return; } if (!f.IsApp && System.IO.Directory.Exists(f.Target)) _app.OpenFiles(f.Target); else _app.Launch(f.Target); }

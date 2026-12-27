@@ -68,7 +68,7 @@ sealed class App : Application
         Resources = new ResourceDictionary { Source = new("pack://application:,,,/Driftdock;component/Ui/Styles.xaml") };
         Clips.On = Store.Now.ClipboardOn && !Quiet; Drag.Everywhere(); _stage = new(this); _graphics = Store.Now.Graphics; GlassWindow.Plain = !_graphics; Media.Changed += () => _stage.Look(_front);
         Pill = new(this); Pill.SourceInitialized += (_, _) => { _hwnd = new WindowInteropHelper(Pill).Handle; HwndSource.FromHwnd(_hwnd).AddHook(Message); Native.AddClipboardFormatListener(_hwnd); };
-        Pill.Activated += (_, _) => OwnInFront = true; Pill.Show(); _taskbarMade = Native.RegisterWindowMessageW("TaskbarCreated");
+        Pill.Activated += (_, _) => _own = true; Pill.Show(); _taskbarMade = Native.RegisterWindowMessageW("TaskbarCreated");
         if (!Quiet && !Test) Native.RegisterHotKey(_hwnd, 2, 0x4000, WinKey.Signal);   // this signal also lets the menu take the keyboard
         _knocks = !Quiet && !Test && Native.RegisterHotKey(_hwnd, 3, 0x4000, WinKey.Knock); _remote = new(Remote_); _remote.Start();
         if (!Quiet) SetHotkey(Store.Now.HotkeyMods, Store.Now.HotkeyKey);
@@ -127,7 +127,8 @@ sealed class App : Application
     }
 
     StartWindow? _start;
-    void MakeStart() { if (_start is not null) return; _start = new(this, _dock?.Lift ?? 0); _start.Activated += (_, _) => OwnInFront = true; _start.Show(); _start.Colours(_scheme); _start.Shown = false; _start.Warm(); }
+    void MakeStart() { if (_start is not null) return; _start = new(this, _dock?.Lift ?? 0); _start.Activated += (_, _) => { _own = true; Look(); };   // looks at once, so the Windows key is ours again right after the menu of Windows was replaced
+         _start.Show(); _start.Colours(_scheme); _start.Shown = false; _start.Warm(); }
     /// <summary>Opens or closes the Start menu: Driftdock's own, or the one of Windows when that is chosen in Settings.</summary>
     public void ToggleStart(bool click)
     {
@@ -147,8 +148,9 @@ sealed class App : Application
         return _asked != default;
     }
 
-    /// <summary>One of our own windows with buttons and text is in front. The dock doesn't count: it only passes clicks on.</summary>
-    public bool OwnInFront { get; private set; }
+    bool _own;
+    /// <summary>One of our own windows with buttons and text is in front, or was until this click closed it. The dock doesn't count: it only passes clicks on.</summary>
+    public bool OwnInFront => _own && (_settings is not null || Pill.IsOpen || Pill.SinceClosed < 700 || _start is { IsOpen: true } or { SinceClosed: < 700 });
     void NewApps() { FixPins(); Soon(); _start?.NewApps(); }
     /// <summary>Pins from before an app was updated, or from Windows' app list, get the spelling its open windows have.</summary>
     void FixPins()
@@ -206,7 +208,8 @@ sealed class App : Application
         var now = Native.GetForegroundWindow(); Native.GetWindowThreadProcessId(now, out var pid); bool ours = pid == Environment.ProcessId;
         if (DateTime.UtcNow > until || _start is { IsOpen: true } || Pill.IsOpen || !ours && now != front && had.Contains(now)) { _launch = null; return; }   // too late, or the owner went elsewhere
         nint New(IEnumerable<OpenApp> from) => from.SelectMany(a => a.Windows).FirstOrDefault(h => !had.Contains(h));
-        var w = New(open.Where(a => AppWindows.Same(a.Target, target))); if (w == 0 && (ours || now == 0)) w = New(open); if (w == 0) return;   // a launcher can open a program with another name
+        var w = New(open.Where(a => AppWindows.Same(a.Target, target))); bool one = target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || target.Contains('!');   // a file or a settings page doesn't say which program shows it
+        if (w == 0 && (ours || now == 0 || !one)) w = New(open); if (w == 0) return;   // a launcher can open a program with another name
         _launch = null; if (now == 0 || now == front || ours) AppWindows.Show(w);
     }
 
@@ -236,7 +239,7 @@ sealed class App : Application
     public void Look()
     {
         if (Pill is null) return;
-        var front = FullScreen.Window(); Native.GetWindowThreadProcessId(front, out var owner); bool theirs = !Quiet && !Test && TheirStart.Is(front); if (front != 0 && owner != Environment.ProcessId && !theirs) { LastFront = front; OwnInFront = false; }
+        var front = FullScreen.Window(); Native.GetWindowThreadProcessId(front, out var owner); bool theirs = !Quiet && !Test && TheirStart.Is(front); if (front != 0 && owner != Environment.ProcessId && !theirs) { LastFront = front; _own = false; }
         var was = _front; var f = _front = FullScreen.Read(); bool show = f != Front.FullScreen;
         if (!show) { if (Pill.IsOpen) Pill.CloseUp(false); _start?.Close(false); }
         if (!Quiet && !Test) WinKey.On = show && !TheirStart.KeyIsTheirs(front) && Store.Now is { OwnStart: true, DockOn: true };
@@ -403,7 +406,7 @@ sealed class App : Application
         }
     }
 
-    public void OpenSettings() { if (_settings is null) { _settings = new(this); _settings.Closed += (_, _) => _settings = null; _settings.Activated += (_, _) => OwnInFront = true; _settings.ShowActivated = !Quiet; _settings.Show(); } if (!Quiet) _settings.Activate(); }
+    public void OpenSettings() { if (_settings is null) { _settings = new(this); _settings.Closed += (_, _) => _settings = null; _settings.Activated += (_, _) => _own = true; _settings.ShowActivated = !Quiet; _settings.Show(); } if (!Quiet) _settings.Activate(); }
     public async Task<(UpdateAnswer, Release?)> CheckForUpdate() { var r = await Updates.Ask(Updates.Mine); NewVersion = r.Item2; if (r.Item1 != UpdateAnswer.NoAnswer) Store.Set(s => s with { LastUpdateCheck = DateTime.UtcNow }); return r; }
     long _askAfter;   // right after the PC starts there is often no internet yet: then ask again in half an hour, not tomorrow
     async void DailyCheck()
