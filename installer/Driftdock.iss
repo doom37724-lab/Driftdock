@@ -86,9 +86,38 @@ begin
   end;
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+var FoldersWereOn: Boolean;
+
+// True when folders open in Driftdock. That version then also knows "--open-folders"; an older one would just start, and Setup would wait for it forever.
+function FoldersOpenHere(): Boolean;
+var command: String;
 begin
-  if CloseRunning() then Result := '' else Result := 'Driftdock or its file window is still open. Wait until file copies are done, close the file window, choose Quit Driftdock in Settings, and try again.';
+  Result := RegQueryStringValue(HKCU, 'Software\Classes\Directory\shell\open\command', '', command) and (Pos('driftdockfiles.exe', Lowercase(command)) > 0) and FileExists(ExpandConstant('{app}\Driftdock.exe'));
+end;
+
+procedure SwitchFolders(how: String);
+var code: Integer;
+begin
+  Exec(ExpandConstant('{app}\Driftdock.exe'), '--open-folders ' + how, '', SW_HIDE, ewWaitUntilTerminated, code);
+end;
+
+// While the files are replaced, folders open in File Explorer: a file window started now would find half a program, or stop the update.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var closed: Boolean;
+begin
+  closed := CloseRunning();
+  if closed and FoldersOpenHere() then begin
+    FoldersWereOn := True; SwitchFolders('off');
+    // one may have been opened just before that
+    closed := CloseRunning();
+    if not closed then SwitchFolders('on');
+  end;
+  if closed then Result := '' else Result := 'Driftdock or its file window is still open. Wait until file copies are done, close the file window, choose Quit Driftdock in Settings, and try again.';
+end;
+
+procedure CurStepChanged(Step: TSetupStep);
+begin
+  if (Step = ssPostInstall) and FoldersWereOn then SwitchFolders('on');
 end;
 
 function InitializeUninstall(): Boolean;
