@@ -116,6 +116,23 @@ public class RemoteTests
     }
 }
 
+public class WinKeyTests
+{
+    const uint Win = 0x5B, E = 0x45, A = 0x41; const byte Mask = 0xE8;
+    static string Play(bool start, bool folders, params (uint key, bool up)[] keys) { var k = new WinKey.Keys { Start = start, Folders = folders }; uint t = 100; return string.Join(" ", keys.Select(x => { var (h, a, b) = k.Next(x.key, x.up, t += 40, false); return (h ? "held" : "-") + (a != 0 ? $"+{a:X}" : "") + (b != 0 ? $"+{b:X}" : ""); })); }
+    [Fact] public void AloneOpensStart() => Assert.Equal("-+E8 -+9F", Play(true, true, (Win, false), (Win, true)));
+    [Fact] public void WithAnotherKeyNothingHappens() => Assert.Equal("-+E8 - - -", Play(true, true, (Win, false), (A, false), (A, true), (Win, true)));
+    [Fact] public void WithEOpensFiles() => Assert.Equal("-+E8 held+9D held held -", Play(true, true, (Win, false), (E, false), (E, false), (E, true), (Win, true)));
+    [Fact] public void WithEWhenWindowsStartIsWanted() => Assert.Equal("- held+E8+9D held -", Play(false, true, (Win, false), (E, false), (E, true), (Win, true)));
+    [Fact] public void WindowsStartStaysPossible() => Assert.Equal("- -", Play(false, true, (Win, false), (Win, true)));
+    [Fact] public void EIsWindowsOwnWhenFoldersAre() => Assert.Equal("-+E8 - - -", Play(true, false, (Win, false), (E, false), (E, true), (Win, true)));
+    [Fact] public void AnOrdinaryEIsNeverTouched() => Assert.Equal("- - -+E8 -+9F - -", Play(true, true, (E, false), (E, true), (Win, false), (Win, true), (E, false), (E, true)));
+    [Fact] public void EReleasedLast() => Assert.Equal("-+E8 held+9D - held - -", Play(true, true, (Win, false), (E, false), (Win, true), (E, true), (E, false), (E, true)));
+    [Fact] public void WithShiftItIsLeftAlone() { var k = new WinKey.Keys { Start = true, Folders = true }; k.Next(Win, false, 100, false); Assert.Equal((false, (byte)0, (byte)0), k.Next(E, false, 140, true)); }
+    [Fact] public void AfterALockedScreenEIsTyped() { var k = new WinKey.Keys { Start = true, Folders = true }; k.Next(Win, false, 100, false); Assert.False(k.Next(E, false, 60_000, false).hold); }
+    [Fact] public void ChangedHalfwayDoesNotOpenBoth() { var k = new WinKey.Keys { Folders = true }; k.Next(Win, false, 100, false); k.Start = true; Assert.Equal((false, (byte)0, (byte)0), k.Next(Win, true, 140, false)); }
+}
+
 public class TheirStartTests
 {
     [Theory]

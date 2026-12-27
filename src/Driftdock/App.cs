@@ -70,6 +70,7 @@ sealed class App : Application
         Pill = new(this); Pill.SourceInitialized += (_, _) => { _hwnd = new WindowInteropHelper(Pill).Handle; HwndSource.FromHwnd(_hwnd).AddHook(Message); Native.AddClipboardFormatListener(_hwnd); };
         Pill.Activated += (_, _) => _own = true; Pill.Show(); _taskbarMade = Native.RegisterWindowMessageW("TaskbarCreated");
         if (!Quiet && !Test) Native.RegisterHotKey(_hwnd, 2, 0x4000, WinKey.Signal);   // this signal also lets the menu take the keyboard
+        if (!Quiet && !Test) { Native.RegisterHotKey(_hwnd, 4, 0x4000, WinKey.Files); Native.RegisterHotKey(_hwnd, 5, 0x4008, WinKey.Files); }   // with and without the Windows key still down
         _knocks = !Quiet && !Test && Native.RegisterHotKey(_hwnd, 3, 0x4000, WinKey.Knock); _remote = new(Remote_); _remote.Start();
         if (!Quiet) SetHotkey(Store.Now.HotkeyMods, Store.Now.HotkeyKey);
         if (Demo) { Media.Pretend(); foreach (var t in new[] { "https://github.com/doom37724-lab/Driftdock", "Pick up bread, milk and a birthday card", "#F05C62" }) Clips.Add(new(t, null, null, DateTime.Now)); }
@@ -122,7 +123,7 @@ sealed class App : Application
         _tick.Stop(); SystemEvents.UserPreferenceChanged -= Preference;
         foreach (var h in _hooks) Native.UnhookWinEvent(h);
         if (!Quiet) Taskbar.Show();   // and the guard does it again
-        WinKey.On = false; _keeper.Dispose(); _stage.Dispose(); _remote?.Dispose();
+        WinKey.Watch(false, false); _keeper.Dispose(); _stage.Dispose(); _remote?.Dispose();
         base.OnExit(e);
     }
 
@@ -137,7 +138,8 @@ sealed class App : Application
         if (!click && _start is { IsOpen: true } && DateTime.UtcNow - _swapped < TimeSpan.FromMilliseconds(500)) return;   // the same press that just brought it back
         MakeStart(); _start!.Inset = _dock?.Lift ?? 0; _start.Toggle(click); if (_start.IsOpen) _launch = null;   // whatever is still starting must not push the menu away
     }
-    void EnsureStart() { if (_front == Front.FullScreen) return; _swapped = DateTime.UtcNow; MakeStart(); _start!.Inset = _dock?.Lift ?? 0; _start.Ensure(); _launch = null; }
+    /// <param name="over">Also over a full-screen window: the one of Windows was there a moment ago too</param>
+    void EnsureStart(bool over = false) { if (_front == Front.FullScreen && !over) return; _swapped = DateTime.UtcNow; MakeStart(); _start!.Inset = _dock?.Lift ?? 0; _start.Ensure(); _launch = null; }
     DateTime _swapped, _asked; bool _askSeen;
     /// <summary>The Start menu of Windows, because the owner asked for it: then it isn't replaced.</summary>
     public void OpenTheirStart() { _asked = DateTime.UtcNow.AddSeconds(3); _askSeen = false; Native.Press(0x5B); }
@@ -187,6 +189,7 @@ sealed class App : Application
         if (msg == 0x31D) Clips.Copied();
         else if (msg == 0x312 && w == 2) ToggleStart(false);
         else if (msg == 0x312 && w == 3) { var k = _knock; _knock = null; k?.Invoke(); }
+        else if (msg == 0x312 && (w is 4 or 5)) { _start?.Close(false); OpenFiles(""); }
         else if (msg == 0x312) Pill.Toggle();
         else if (msg == _taskbarMade) { Look(); Strip(); }   // Explorer restarted
         else if (msg == 0x1A && w == 0x2F) Dispatcher.BeginInvoke(Strip);   // the taskbar became taller, or started to hide itself
@@ -227,13 +230,25 @@ sealed class App : Application
         finally { _reading = false; }
     }
 
-    bool _theirs; int _swapSaid;
-    /// <summary>Puts Driftdock's Start in the place of the one of Windows, which closes by itself as soon as it loses the keyboard.</summary>
-    void Swap(TheirStart.Do act, Front was)
+    bool _folders = FolderOpener.On;   // the switch in Settings; the installer changes it too
+    bool _theirs; int _swapSaid; bool _swapping;
+    bool OursHasKeyboard { get { Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out var pid); return pid == Environment.ProcessId && _start is { IsOpen: true, IsActive: true }; } }
+    /// <summary>Closes the Start of Windows and puts Driftdock's in its place.</summary>
+    async void Swap(TheirStart.Do act, Front was)
     {
-        if (!TheirStart.Is(Native.GetForegroundWindow())) return;
-        if (_swapSaid++ < 5) Log.Write($"Windows' own Start came up and was {(act == TheirStart.Do.GoBack ? "closed" : "replaced")} (before that: {was}; ours {(_start is null ? "not made yet" : $"{(_start.IsOpen ? "open" : "closed")}, last opened {Math.Min(_start.Age, 999999):0} ms ago")})", null);
-        WithKeyboard(() => { if (act == TheirStart.Do.GoBack && LastFront != 0 && Native.IsWindow(LastFront)) { _start?.Close(false); Native.SetForegroundWindow(LastFront); } else EnsureStart(); });
+        if (_swapping || !TheirStart.Is(Native.GetForegroundWindow())) return; _swapping = true;
+        try
+        {
+            var ours = _start is null ? "not made yet" : $"{(_start.IsOpen ? "open" : "closed")}, last opened {Math.Min(_start.Age, 999999):0} ms ago"; var t = System.Diagnostics.Stopwatch.StartNew();
+            // Windows lets nobody step in front of its open Start, whatever is tried. So that one is closed first, the way a person would.
+            for (int i = 0; i < 2 && TheirStart.Is(Native.GetForegroundWindow()); i++) { Native.Press(0x1B); for (int w = 0; w < 25 && TheirStart.KeyIsTheirs(Native.GetForegroundWindow()); w++) await Task.Delay(16); }
+            bool gone = !TheirStart.KeyIsTheirs(Native.GetForegroundWindow()), done = gone;
+            if (act == TheirStart.Do.GoBack) _start?.Close(false);
+            else if (gone) for (int i = 0; i < 2 && !(done = OursHasKeyboard); i++) { WithKeyboard(() => EnsureStart(true)); for (int w = 0; w < 25 && !OursHasKeyboard; w++) await Task.Delay(16); done = OursHasKeyboard; }
+            if (!done && act == TheirStart.Do.OpenOurs) _start?.Close(false);   // never one that is open but can't be typed in
+            if (_swapSaid++ < 5 || !done) Log.Write($"Windows' own Start came up and was {(!done ? "NOT " : "")}{(act == TheirStart.Do.GoBack ? "closed" : "replaced")} after {t.ElapsedMilliseconds} ms (before that: {was}; ours {ours})", null);
+        }
+        finally { _swapping = false; }
     }
     /// <summary>Looks at what is in front and gets out of its way.</summary>
     public void Look()
@@ -242,7 +257,7 @@ sealed class App : Application
         var front = FullScreen.Window(); Native.GetWindowThreadProcessId(front, out var owner); bool theirs = !Quiet && !Test && TheirStart.Is(front); if (front != 0 && owner != Environment.ProcessId) { if (!TheirStart.KeyIsTheirs(front)) LastFront = front; if (!theirs) _own = false; }
         var was = _front; var f = _front = FullScreen.Read(); bool show = f != Front.FullScreen;
         if (!show) { if (Pill.IsOpen) Pill.CloseUp(false); _start?.Close(false); }
-        if (!Quiet && !Test) WinKey.On = show && !TheirStart.KeyIsTheirs(front) && Store.Now is { OwnStart: true, DockOn: true };
+        if (!Quiet && !Test) WinKey.Watch(show && !TheirStart.KeyIsTheirs(front) && Store.Now is { OwnStart: true, DockOn: true }, show && _folders);
         var act = TheirStart.What(theirs, _theirs, _knocks && Store.Now is { OwnStart: true, DockOn: true }, _peek || Asked(front), _start is { WantsClosed: true }); _theirs = theirs; if (act != TheirStart.Do.Nothing) Dispatcher.BeginInvoke(() => Swap(act, was));
         bool back = show && !Pill.Shown;
         Pill.Shown = show; Pill.Tuck(f == Front.Maximized && Store.Now.TuckOverMaximized);
@@ -286,7 +301,7 @@ sealed class App : Application
             if (p.Y < Native.GetSystemMetrics(1) - 420 || Native.Class(Native.GetForegroundWindow()) is not ("Shell_TrayWnd" or "TopLevelWindowForOverflowXamlIsland" or "XamlExplorerHostIslandWindow") && p.Y < Native.GetSystemMetrics(1) - 60) _peek = false;
         }
         if (Store.Again()) { ForgetNews(); if (!Quiet) SetHotkey(Store.Now.HotkeyMods, Store.Now.HotkeyKey); Soon(); }
-        Look(); Pill.Dance(); if (_front != Front.FullScreen) WeatherSoon(); if (++_seconds % 3 == 0) KeepList(); if (_seconds is 20 or 60) _ = Search.LoadApps(0);   // right after signing in, Windows' list can still be short
+        Look(); Pill.Dance(); if (_front != Front.FullScreen) WeatherSoon(); if (++_seconds % 3 == 0) { KeepList(); _folders = FolderOpener.On; } if (_seconds is 20 or 60) _ = Search.LoadApps(0);   // right after signing in, Windows' list can still be short
         if (_seconds is 6 or 20 && Store.Now is { OwnStart: true, DockOn: true }) { MakeStart(); _start!.Warm(); }   // ready before it is first needed
         var n = DateTime.Now;
         if (n.Minute != _minute) { _minute = n.Minute; Pill.Words(); _dock?.Minute(); DailyCheck(); if (_front != Front.FullScreen && Links.Bluetooth.On == true) Links.Read(); }   // nothing tells when a headset connects

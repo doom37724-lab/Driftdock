@@ -4,7 +4,8 @@ namespace Driftdock.Sys;
 
 /// <summary>
 /// Lets a press of the Windows key alone open Driftdock's Start menu. It only tells the Windows key from other keys; which other key
-/// it was is never looked at, kept or sent. No key is ever held back, so Windows key + anything works as always.
+/// it was is never looked at, kept or sent. The one exception: when folders open in Driftdock, Windows key + E is looked for too, and that E
+/// is the only key ever held back, because today's Windows opens File Explorer with it whatever is set. Windows key + anything else works as always.
 /// Switched off while something is full screen, so games never meet it.
 /// </summary>
 static class WinKey
@@ -24,27 +25,28 @@ static class WinKey
     /// <summary>Two key codes no keyboard has. The first, pressed during the Windows key, keeps Windows' own Start closed; the second tells the app to open its own.</summary>
     const byte Mask = 0xE8; public const byte Signal = 0x9F;
     /// <summary>A third one, pressed by Driftdock itself: Windows only lets a program take the keyboard right after a key was meant for it.</summary>
-    public const byte Knock = 0x9E;
-    static Thread? _thread; static uint _id; static Hook? _hook; static bool _down, _alone; static uint _last;
+    public const byte Knock = 0x9E, Files = 0x9D;   // the last one: Windows key + E was pressed
+    static Thread? _thread; static uint _id; static Hook? _hook; static readonly Keys Now = new();
+    /// <summary>Marks a key sent by Driftdock's own check on the real screen, so that it counts like one from the keyboard.</summary>
+    internal const nint Practice = 0x44524654;
 
-    public static bool On
+    /// <param name="start">The key alone opens Driftdock's Start</param>
+    /// <param name="folders">Windows key + E opens Driftdock's file window</param>
+    public static void Watch(bool start, bool folders)
     {
-        set
-        {
-            if (value == _thread is not null) return;
-            if (!value) { PostThreadMessageW(_id, 0x12, 0, 0); _thread!.Join(1000); _thread = null; return; }
-            using var ready = new ManualResetEventSlim();
-            // its own thread, so a busy moment in the app can never slow down typing
-            _thread = new(() =>
+        Now.Start = start; Now.Folders = folders; bool value = start || folders; if (value == _thread is not null) return;
+        if (!value) { PostThreadMessageW(_id, 0x12, 0, 0); _thread!.Join(1000); _thread = null; return; }
+        using var ready = new ManualResetEventSlim();
+        // its own thread, so a busy moment in the app can never slow down typing
+        _thread = new(() =>
             {
-                _id = GetCurrentThreadId(); _down = _alone = false; _hook = Seen; var h = SetWindowsHookExW(13, _hook, GetModuleHandleW(0), 0);
+                _id = GetCurrentThreadId(); Now.Clear(); _hook = Seen; var h = SetWindowsHookExW(13, _hook, GetModuleHandleW(0), 0);
                 PeekMessageW(out _, 0, 0, 0, 0);   // from here on, this thread can be told to stop
                 ready.Set(); if (h == 0) Log.Write("The Windows key can't be followed", new System.ComponentModel.Win32Exception());
                 while (GetMessageW(out var m, 0, 0, 0) > 0) if (m.M == 0x8001) Native.Press((byte)m.W);
                 if (h != 0) UnhookWindowsHookEx(h);
             }) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
-            _thread.Start(); ready.Wait(1000);
-        }
+        _thread.Start(); ready.Wait(1000);
     }
 
     /// <summary>Not from inside the hook: there it would arrive before the key that is being looked at.</summary>
@@ -52,18 +54,36 @@ static class WinKey
 
     static nint Seen(int code, nint msg, ref KEY k)
     {
-        if (code == 0 && (k.Flags & 0x10) == 0)   // keys sent by programs don't count
+        if (code == 0 && ((k.Flags & 0x10) == 0 || k.Extra == Practice))   // keys sent by programs don't count
         {
-            bool up = msg is 0x101 or 0x105;
-            if (k.Code is not (0x5B or 0x5C)) { if (!up) _alone = false; }
-            else if (!up)
-            {
-                // locking the PC hides the release from us: after a while without repeats it is a new press
-                if (!_down || k.Time - _last > 1500) { _down = _alone = true; Send(Mask); }
-                _last = k.Time;
-            }
-            else { _down = false; if (_alone) Send(Signal); _alone = false; }
+            var (hold, a, b) = Now.Next(k.Code, msg is 0x101 or 0x105, k.Time, k.Code == Keys.E && Others()); if (a != 0) Send(a); if (b != 0) Send(b);
+            if (hold) return 1;
         }
         return CallNextHookEx(0, code, msg, ref k);
+    }
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
+    static bool Others() => GetAsyncKeyState(0x10) < 0 || GetAsyncKeyState(0x11) < 0 || GetAsyncKeyState(0x12) < 0;
+
+    /// <summary>What to do with each key, apart from Windows so it can be tested.</summary>
+    internal sealed class Keys
+    {
+        public const uint E = 0x45; public volatile bool Start, Folders; bool _down, _alone, _masked, _held; uint _last;
+        public void Clear() => _down = _alone = _masked = _held = false;
+        /// <param name="others">Ctrl, Shift or Alt is down too</param>
+        /// <returns>Whether Windows must not get this key, and the signals to send</returns>
+        public (bool hold, byte a, byte b) Next(uint key, bool up, uint time, bool others)
+        {
+            if (key is 0x5B or 0x5C)
+            {
+                if (up) { bool open = _alone && _masked && Start; _down = _alone = _masked = false; return (false, open ? Signal : (byte)0, 0); }
+                // locking the PC hides the release from us: after a while without repeats it is a new press
+                bool fresh = !_down || time - _last > 1500; _last = time; if (!fresh) return default;
+                _down = _alone = true; _masked = Start; return (false, Start ? Mask : (byte)0, 0);
+            }
+            if (key == E && _held) { if (up) _held = false; return (true, 0, 0); }   // Windows never saw it go down, so it doesn't see the rest either
+            if (up) return default;
+            bool mine = key == E && _down && Folders && !others && time - _last < 5000; _alone = false; if (!mine) return default;
+            _held = true; return (true, _masked ? (byte)0 : Mask, Files);   // without the mask, Windows would take the Windows key for pressed alone
+        }
     }
 }
