@@ -57,7 +57,7 @@ sealed class StartWindow : GlassWindow
     public void Toggle(bool click) { if (IsOpen) Close(!click); else if (!click || DateTime.UtcNow - _closed > TimeSpan.FromMilliseconds(350)) Open(); }
     void Open()
     {
-        IsOpen = true; _opened = DateTime.UtcNow; _hide.Stop(); _before = Native.GetForegroundWindow(); Native.GetWindowThreadProcessId(_before, out var pid); if (pid == Environment.ProcessId || TheirStart.Is(_before)) _before = _app.LastFront; _apps = false; _who.Text = _app.Store.Now.VideoMode || App.Test ? "You" : Native.Who();
+        IsOpen = true; _opened = DateTime.UtcNow; _hide.Stop(); _before = Native.GetForegroundWindow(); Native.GetWindowThreadProcessId(_before, out var pid); if (pid == Environment.ProcessId || TheirStart.KeyIsTheirs(_before)) _before = _app.LastFront; _apps = false; _who.Text = _app.Store.Now.VideoMode || App.Test ? "You" : Native.Who();
         if (_app.Store.Now.VideoMode) { _recent.Children.Clear(); _recentIs = "-"; }   // not even for a moment
         if (_box.Text.Length > 0) _box.Clear(); Type(); _scroll.ScrollToTop(); Shown = true; OnTop(); _all.UpdateLayout();
         // first everything is in place, then it moves: work during the movement is what makes it stutter

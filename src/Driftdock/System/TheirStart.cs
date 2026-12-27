@@ -18,7 +18,16 @@ static class TheirStart
         Native.GetWindowThreadProcessId(h, out var pid); if (pid == _pid) return _name;
         try { using var p = Process.GetProcessById((int)pid); _name = p.ProcessName; _pid = pid; return _name; } catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { return ""; }
     }
-    public static bool Is(nint h) => Panel(h) == "StartMenuExperienceHost";
+    public static bool Is(nint h) { var p = Panel(h); return IsStart(p, p == "SearchHost" && Shown()); }
+    /// <summary>With today's Windows 11 the search window is the one in front when Start opens, because its search box is inside. Start itself is then in sight behind it; with search alone it isn't. (Measured 2026-12-27.)</summary>
+    internal static bool IsStart(string panel, bool startShown) => panel == "StartMenuExperienceHost" || panel == "SearchHost" && startShown;
+    static nint _window;
+    static bool Shown()
+    {
+        static bool Its(nint h) { if (Native.Class(h) != "Windows.UI.Core.CoreWindow") return false; Native.GetWindowThreadProcessId(h, out var pid); try { using var p = Process.GetProcessById((int)pid); return p.ProcessName == "StartMenuExperienceHost"; } catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { return false; } }
+        if (_window == 0 || !Its(_window)) { nint h = 0; for (int i = 0; i < 60 && (h = Native.FindWindowExW(0, h, "Windows.UI.Core.CoreWindow", null)) != 0 && !Its(h); i++) { } _window = h != 0 && Its(h) ? h : 0; }
+        return _window != 0 && Native.IsWindowVisible(_window) && Native.DwmGetWindowAttribute(_window, 14, out var hidden, 4) == 0 && hidden == 0;
+    }
     /// <summary>While one of these is in front, the Windows key belongs to Windows: it closes them.</summary>
     public static bool KeyIsTheirs(nint h) => Panel(h) is "StartMenuExperienceHost" or "SearchHost";
 

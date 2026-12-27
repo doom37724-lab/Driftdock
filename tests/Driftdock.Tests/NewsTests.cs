@@ -126,6 +126,8 @@ public class TheirStartTests
     [InlineData(true, false, true, true, false, "Nothing")]     // the real taskbar was asked for
     [InlineData(false, false, true, false, false, "Nothing")]
     public void WhatToDo(bool now, bool before, bool wanted, bool peek, bool justClosed, string what) => Assert.Equal(what, TheirStart.What(now, before, wanted, peek, justClosed).ToString());
+    [Theory] [InlineData("StartMenuExperienceHost", false, true)] [InlineData("SearchHost", true, true)] [InlineData("SearchHost", false, false)] [InlineData("ShellExperienceHost", true, false)] [InlineData("", true, false)]
+    public void StartHasSearchInFront(string panel, bool startShown, bool want) => Assert.Equal(want, TheirStart.IsStart(panel, startShown));
     [Fact] public void OtherWindowsAreNotIt() { Assert.False(TheirStart.Is(0)); Assert.False(TheirStart.KeyIsTheirs(Native.GetShellWindow())); }
 }
 

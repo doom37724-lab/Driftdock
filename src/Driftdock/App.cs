@@ -80,7 +80,7 @@ sealed class App : Application
         {
             if (obj != 0 || child != 0) return;
             if (ev == 0x8002 && h == Taskbar.Main) Look();   // Windows showed its taskbar again by itself
-            else if (ev is 3 or 0x16 or 0x17) { Look(); Soon(); }
+            else if (ev is 3 or 0x16 or 0x17 || ev == 0x8018 && TheirStart.KeyIsTheirs(h)) { Look(); Soon(); }   // 0x8018: a window came in sight. Windows' Start does so just before or after search gets the keyboard
             else if (Native.GetWindow(h, 4) == 0) Soon();
         };
         foreach (var (a, b) in new (uint, uint)[] { (3, 3), (0x16, 0x17), (0x8001, 0x8003), (0x8017, 0x8018) }) _hooks.Add(Native.SetWinEventHook(a, b, 0, _onEvent, 0, 0, 2));
@@ -239,7 +239,7 @@ sealed class App : Application
     public void Look()
     {
         if (Pill is null) return;
-        var front = FullScreen.Window(); Native.GetWindowThreadProcessId(front, out var owner); bool theirs = !Quiet && !Test && TheirStart.Is(front); if (front != 0 && owner != Environment.ProcessId && !theirs) { LastFront = front; _own = false; }
+        var front = FullScreen.Window(); Native.GetWindowThreadProcessId(front, out var owner); bool theirs = !Quiet && !Test && TheirStart.Is(front); if (front != 0 && owner != Environment.ProcessId) { if (!TheirStart.KeyIsTheirs(front)) LastFront = front; if (!theirs) _own = false; }
         var was = _front; var f = _front = FullScreen.Read(); bool show = f != Front.FullScreen;
         if (!show) { if (Pill.IsOpen) Pill.CloseUp(false); _start?.Close(false); }
         if (!Quiet && !Test) WinKey.On = show && !TheirStart.KeyIsTheirs(front) && Store.Now is { OwnStart: true, DockOn: true };
