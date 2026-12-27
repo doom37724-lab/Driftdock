@@ -6,7 +6,7 @@ Every version on GitHub is listed here, newest first. Downloads are on the [Rele
 
 ### Added
 - **Choose files with a box:** in the file window, hold the mouse button on an empty spot and pull a box over the files. Ctrl turns files in the box on or off, Shift adds them, and the list scrolls along at the edge.
-- **Folders can open in Driftdock:** a switch in Settings makes folders, drives and Windows key + E open the file window instead of File Explorer. It is off until you switch it on, and switching it off puts everything back. "Show in folder" in other apps, the Recycle Bin and phones still use File Explorer.
+- **Folders can open in Driftdock:** a switch in Settings makes folders, drives and Windows key + E open the file window instead of File Explorer. It is off until you switch it on, and switching it off puts everything back. "Show in folder" in other apps, the Recycle Bin and phones still use File Explorer. Windows key + E works while Driftdock is running, outside full-screen games.
 - **Big icons** with small pictures of your photos and videos, in two sizes: the button next to the preview button, or Ctrl and the mouse wheel.
 - **Windows' own right-click menu**, with everything other programs added to it, one click away.
 - **Your own folders in the list on the left:** right-click a folder and choose "Keep in the list on the left".
