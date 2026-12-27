@@ -56,6 +56,10 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupA
 Filename: "{app}\Driftdock.exe"; Description: "Open Driftdock now"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\Driftdock.exe"; Flags: nowait; Check: IsUpdate
 
+[UninstallRun]
+; folders must open in File Explorer again once Driftdock is gone
+Filename: "{app}\Driftdock.exe"; Parameters: "--open-folders off"; Flags: runhidden; RunOnceId: "OpenFolders"
+
 [UninstallDelete]
 Type: filesandordirs; Name: "{localappdata}\Driftdock\update"
 ; the list of file names for instant search never stays behind

@@ -3,13 +3,14 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using Driftdock.Files;
+using Driftdock.Sys;
 
 namespace Driftdock.Ui;
 
 /// <summary>What the file window can do with files: open, copy, move, rename, delete, undo, and the keys and menus for it.</summary>
 sealed partial class FilesWindow
 {
-    readonly Stack<List<Step>> _undo = new(); Viewer? _viewer; Action? _closeOver;
+    readonly Stack<List<Step>> _undo = new(); Viewer? _viewer; ShellMenu? _shellMenu; Action? _closeOver;
 
     public void Open(Pane p, Entry e)
     {
@@ -112,6 +113,31 @@ sealed partial class FilesWindow
         var r = await Work(() => FileWork.NewFolder(f, name, _h)); Done(r, "Folder made.", r.Made.FirstOrDefault(), f);
     }
 
+    async void NewText()
+    {
+        if (Active.Results) return; var f = Active.Folder; if (await Ask("New text file", "New text file.txt", "Make it", 13) is not { } name) return;
+        var r = await Work(() => FileWork.NewFile(f, name, _h)); Done(r, "File made.", r.Made.FirstOrDefault(), f);
+    }
+
+    /// <summary>Windows' own menu, for everything other programs added to it.</summary>
+    void WindowsMenu(Pane p, List<Entry> s, bool more)
+    {
+        var folder = s.Count == 0 ? p.Folder : Path.GetDirectoryName(s[0].Path) ?? ""; if (_shellMenu is not null || folder.Length == 0) return;
+        if (s.Exists(e => !FileWork.Same(Path.GetDirectoryName(e.Path), folder))) { Say("These are in different folders. Windows' menu works for one folder at a time."); return; }
+        if (ShellMenu.For(folder, s.ConvertAll(e => e.Path), _h, more) is not { } m) { Say("Windows has no menu for this."); return; }
+        using (_shellMenu = m) try { Native.GetCursorPos(out var at); m.Show(at.X, at.Y, Mine); } finally { _shellMenu = null; }
+        if (s.Count == 0) p.Refresh();
+        bool Mine(string word)
+        {
+            switch (word)   // these stay here, so Undo and the messages keep working
+            {
+                case "delete" when s.Count > 0: Delete(s); return true; case "rename" when s.Count == 1: Rename(s[0]); return true; case "copy" when s.Count > 0: Copy(s, false); return true; case "cut" when s.Count > 0: Copy(s, true); return true;
+                case "paste": if (s.Count == 0) Paste(); else if (s is [{ IsFolder: true } into] && FileClip.Get() is var (files, move)) { if (move) { FileClip.Done(); CutNow.Clear(); } _ = Bring(files, into.Path, move); } return true;
+                case "open" when s is [{ IsFolder: true } f]: Open(p, f); return true; default: return false;
+            }
+        }
+    }
+
     // ---- questions and the big preview lie over the whole window
     Task<string?> Ask(string title, string text, string ok, int select)
     {
@@ -148,14 +174,14 @@ sealed partial class FilesWindow
         if (s.Count == 0)
         {
             if (p.Results || p.Folder.Length == 0) return;
-            Add("New folder", NewFolder); if (FileClip.Get() is { } c) Add($"Paste {Count(c.files.Count)}", Paste);
-            Gap(); Add("Copy path", () => FileClip.Text(p.Folder)); Add("Show in File Explorer", () => Shell.InExplorer(p.Folder)); Add("Properties", () => Shell.Properties(p.Folder, _h));
+            Add("New folder", NewFolder); Add("New text file", NewText); if (FileClip.Get() is { } c) Add($"Paste {Count(c.files.Count)}", Paste);
+            Gap(); Add(Hidden ? "Don't show hidden files" : "Show hidden files", ToggleHidden); Add("Copy path", () => FileClip.Text(p.Folder)); Add("Show in File Explorer", () => Shell.InExplorer(p.Folder)); Add("Properties", () => Shell.Properties(p.Folder, _h));
         }
         else
         {
             if (s is [var e])
             {
-                Add("Open", () => Open(p, e)); if (e.IsFolder) Add("Open in a new tab", () => AddTab(e.Path)); else Add("Open with...", () => Shell.OpenWith(e.Path, _h));
+                Add("Open", () => Open(p, e)); if (e.IsFolder) { Add("Open in a new tab", () => AddTab(e.Path)); bool there = _pins.Exists(x => FileWork.Same(x, e.Path)); Add(there ? "Take out of the list on the left" : "Keep in the list on the left", () => Pin(e.Path, !there)); } else Add("Open with...", () => Shell.OpenWith(e.Path, _h));
                 if (p.Results) Add("Go to its folder", () => { EndSearch(); p.Go(Path.GetDirectoryName(e.Path)!, e.Path); }); Add("Big preview", Look); Gap();
             }
             Add("Cut", () => Copy(s, true)); Add("Copy", () => Copy(s, false));   // what was right-clicked, even if the list changes meanwhile
@@ -163,7 +189,7 @@ sealed partial class FilesWindow
             if (s.Count == 1) Add("Rename", () => Rename(s[0])); Add("Delete", () => Delete(s)); Gap(); Add("Copy path", () => FileClip.Text(string.Join(Environment.NewLine, paths)));
             if (s.Count == 1) { Add("Show in File Explorer", () => Shell.InExplorer(paths[0])); Add("Properties", () => Shell.Properties(paths[0], _h)); }
         }
-        m.IsOpen = true;
+        bool shift = Keyboard.Modifiers == ModifierKeys.Shift; Gap(); Add("Windows' own menu...", () => Dispatcher.BeginInvoke(() => WindowsMenu(p, s, shift), System.Windows.Threading.DispatcherPriority.ContextIdle)); m.IsOpen = true;
         void Add(string t, Action a) => m.Items.Add(Make.Item(t.Replace("_", "__"), a));
         void Gap() => m.Items.Add(new Separator { Height = 1, Margin = new(8, 4, 8, 4), Background = Make.Brush("Hover") });
     }
@@ -206,6 +232,8 @@ sealed partial class FilesWindow
         if (k == Key.F6 && Two) { Activate(Active == _tab.Left ? _tab.Right : _tab.Left); Active.FocusList(); }
         else if (none && k == Key.Space) { if (Keyboard.FocusedElement is Button) return false; Look(); }
         else if (none && k == Key.Enter) { if (Keyboard.FocusedElement is Button || Active.Selected is not { Count: > 0 and < 11 } s) return false; foreach (var x in s) Open(Active, x); }
+        else if ((k is Key.Left or Key.Right or Key.Up or Key.Down) && (mod is ModifierKeys.None or ModifierKeys.Shift) && Keyboard.FocusedElement is not Button && Active.Arrow(k, mod == ModifierKeys.Shift)) { }
+        else if (ctrl && k == Key.H) ToggleHidden();
         else if (none && k == Key.Back) Active.Up();
         else if (none && k == Key.F2) { if (Active.Selected is [var one]) Rename(one); }
         else if (none && k == Key.Delete) Delete(Active.Selected);

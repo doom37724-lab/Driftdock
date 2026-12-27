@@ -33,5 +33,18 @@ sealed class Row(Entry e) : INotifyPropertyChanged
         if (!own) lock (Kinds) Kinds[ext] = i;
         _icon = i; Tell(nameof(Icon));
     }
+    // ---- the big icons
+    static readonly SemaphoreSlim Three = new(3); static readonly LinkedList<Row> Kept = new();
+    /// <summary>Set while the line is among the big icons that can be seen: what was scrolled past isn't loaded any more.</summary>
+    public bool OnScreen;
+    ImageSource? _big; bool _bigAsked; public ImageSource? Big { get { if (!_bigAsked && IsFile) { _bigAsked = true; FetchBig(); } return _big; } }
+    async void FetchBig()
+    {
+        await Task.Delay(40); await Three.WaitAsync(); ImageSource? i = null; bool skip = !OnScreen;
+        try { if (!skip) i = await Task.Run(() => (Peek.Away(E.Path) == false ? Icons.Preview(E.Path, 192) : null) ?? Icons.Get(E.Path, 96)); } finally { Three.Release(); }
+        if (skip) { _bigAsked = false; return; }
+        _big = i; Tell(nameof(Big)); Kept.AddLast(this);
+        while (Kept.Count > 400 && Kept.First is { } old) { Kept.RemoveFirst(); if (old.Value.OnScreen) { Kept.AddLast(old.Value); break; } old.Value._big = null; old.Value._bigAsked = false; }   // thousands of photos would fill the memory
+    }
     public override string ToString() => Name;   // what screen readers say
 }

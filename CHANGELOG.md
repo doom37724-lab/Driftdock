@@ -2,6 +2,21 @@
 
 Every version on GitHub is listed here, newest first. Downloads are on the [Releases page](https://github.com/doom37724-lab/Driftdock/releases).
 
+## 0.7.0
+
+### Added
+- **Choose files with a box:** in the file window, hold the mouse button on an empty spot and pull a box over the files. Ctrl turns files in the box on or off, Shift adds them, and the list scrolls along at the edge.
+- **Folders can open in Driftdock:** a switch in Settings makes folders, drives and Windows key + E open the file window instead of File Explorer. It is off until you switch it on, and switching it off puts everything back. "Show in folder" in other apps, the Recycle Bin and phones still use File Explorer.
+- **Big icons** with small pictures of your photos and videos, in two sizes: the button next to the preview button, or Ctrl and the mouse wheel.
+- **Windows' own right-click menu**, with everything other programs added to it, one click away.
+- **Your own folders in the list on the left:** right-click a folder and choose "Keep in the list on the left".
+- **New text file**, and a switch for **hidden files** (Ctrl+H), in the right-click menu of an empty spot.
+- A small label next to the mouse shows what you are dragging.
+
+### Changed
+- A file that isn't chosen yet is dragged by its name or icon, as in File Explorer. The empty part of its line now starts a box.
+- A second file window opens a little lower than the first.
+
 ## 0.6.0
 
 ### Added

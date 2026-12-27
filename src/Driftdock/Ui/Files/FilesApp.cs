@@ -12,12 +12,14 @@ sealed record FilesState
 {
     public double X { get; init; } = double.NaN; public double Y { get; init; } = double.NaN; public double W { get; init; } = 1180; public double H { get; init; } = 720; public bool Max { get; init; }
     public SortBy Sort { get; init; } = SortBy.Size; public bool Down { get; init; } = true; public bool Two { get; init; } = true; public bool Preview { get; init; } = true;
+    /// <summary>0: lines, 1: big icons, 2: bigger icons</summary>
+    public int Icons { get; init; } public bool Hidden { get; init; } public List<string> Pins { get; init; } = [];
     public string? Left { get; init; } public string? Right { get; init; }
     static string FileName => Path.Combine(Store.Folder, "files.json");
     static readonly JsonSerializerOptions Json = new() { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
     public static FilesState Read()
     {
-        try { return File.Exists(FileName) ? JsonSerializer.Deserialize<FilesState>(File.ReadAllText(FileName), Json) ?? new() : new(); }
+        try { return File.Exists(FileName) ? JsonSerializer.Deserialize<FilesState>(File.ReadAllText(FileName), Json) is { } s ? s with { Pins = s.Pins ?? [], Icons = Math.Clamp(s.Icons, 0, 2) } : new() : new(); }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return new(); }
     }
     public void Save()
@@ -43,10 +45,15 @@ public sealed class FilesApp : Application
     {
         using var here = new Mutex(false, Tag);   // the installer waits until no file window is left
         using var quit = new EventWaitHandle(false, EventResetMode.ManualReset, Tag + ".Quit"); if (quit.WaitOne(0)) return;
-        var app = new FilesApp(args.FirstOrDefault(a => !a.StartsWith("--")));
+        var what = args.FirstOrDefault(a => !a.StartsWith("--")) is { } a ? Clean(a) : null;
+        // something Windows can open but that is no folder on a disk: File Explorer knows what to do with it
+        if (what is { Length: > 0 } && !Directory.Exists(what) && !File.Exists(what)) { try { System.Diagnostics.Process.Start("explorer.exe", $"\"{what}\"")?.Dispose(); } catch (System.ComponentModel.Win32Exception) { } return; }
+        var app = new FilesApp(what);
         var end = ThreadPool.RegisterWaitForSingleObject(quit, (_, _) => app.Dispatcher.BeginInvoke(() => app._win?.Close()), null, -1, true);
         app.Run(); end.Unregister(null);
     }
+    /// <summary>Windows hands over a drive as "C:\", and the last \" of that arrives as a quote mark.</summary>
+    internal static string Clean(string a) { a = a.Trim().Trim('"'); return a.Length == 2 && a[1] == ':' ? a + "\\" : a; }
     /// <summary>Asks every open file window to close, for an update. A copy that is still going is finished first.</summary>
     public static bool CloseAll() { if (!EventWaitHandle.TryOpenExisting(Tag + ".Quit", out var q)) return false; q.Set(); q.Dispose(); return true; }
 

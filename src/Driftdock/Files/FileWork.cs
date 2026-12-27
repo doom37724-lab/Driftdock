@@ -139,6 +139,8 @@ public static class FileWork
     }
     public static Task<Outcome> NewFolder(string where, string name, nint owner) => Run(owner, AllowUndo | NewNameIfTaken, op => op.NewItem(Item(where), 0x10, name, null, null));
 
+    public static Task<Outcome> NewFile(string where, string name, nint owner) => Run(owner, AllowUndo | NewNameIfTaken, op => op.NewItem(Item(where), 0x80, name, null, null));
+
     public static bool Same(string? a, string? b) => string.Equals(a?.TrimEnd('\\'), b?.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
     /// <summary>True when a folder would end up inside itself.</summary>
     public static bool IntoItself(IEnumerable<string> what, string to) => what.Any(w => Same(w, to) || to.StartsWith(w.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase));

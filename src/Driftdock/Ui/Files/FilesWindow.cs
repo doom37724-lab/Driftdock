@@ -20,7 +20,7 @@ sealed partial class FilesWindow : Window
     readonly Border _tint = new(); readonly Grid _root = new(), _panes = new(), _body = new() { Margin = new(12, 0, 12, 0) }, _over = new() { Visibility = Visibility.Collapsed };
     readonly StackPanel _heads = new() { Orientation = Orientation.Horizontal }, _side = new();
     readonly TextBox _search = new() { Tag = "Search all drives while you type", Padding = new(34, 8, 10, 8), FontSize = 13.5 };
-    readonly TextBlock _status = Make.Text("", 12, "Soft"), _twoText = Make.Text("", 12.5), _max = Make.Icon("\uE922", 10, "Soft");
+    readonly TextBlock _status = Make.Text("", 12, "Soft"), _twoText = Make.Text("", 12.5), _viewIcon = Make.Icon("\uE8FD", 14, "Soft"), _max = Make.Icon("\uE922", 10, "Soft");
     readonly Button _back, _forward, _undoButton; readonly Glance _glance;
     readonly DispatcherTimer _type = new() { Interval = TimeSpan.FromMilliseconds(70) }, _quiet = new() { Interval = TimeSpan.FromSeconds(6) };
 
@@ -51,7 +51,7 @@ sealed partial class FilesWindow : Window
         var field = new Grid(); field.Children.Add(_search); var glass = Make.Icon("\uE721", 14, "Accent"); glass.HorizontalAlignment = HorizontalAlignment.Left; glass.Margin = new(12, 0, 0, 0); glass.IsHitTestVisible = false;
         field.Children.Add(glass); bar.Children.Add(field.At(0, 1)); System.Windows.Automation.AutomationProperties.SetName(_search, "Search all drives");
         var right = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(8, 0, 0, 0) }; var two = Make.Button(With("\uE89F", _twoText), "One or two folders side by side (F3)", () => SetTwo(!Two)); two.Background = Make.Brush("Field"); two.Padding = new(12, 8, 12, 8);
-        right.Children.Add(two); right.Children.Add(Tool("\uE8FF", "Preview on or off (Alt+P)", TogglePreview, 14, 36)); bar.Children.Add(right.At(0, 2)); _root.Children.Add(bar.At(1));
+        right.Children.Add(two); var view = Tool("", "Lines or big icons (Ctrl and the mouse wheel)", () => Zoom(_state.Icons == 2 ? -2 : 1), 14, 36); view.Content = _viewIcon; right.Children.Add(view); right.Children.Add(Tool("\uE8FF", "Preview on or off (Alt+P)", TogglePreview, 14, 36)); bar.Children.Add(right.At(0, 2)); _root.Children.Add(bar.At(1));
 
         // the middle
         foreach (var x in new[] { new GridLength(166), Make.Star(), GridLength.Auto }) _body.ColumnDefinitions.Add(new() { Width = x });
@@ -67,7 +67,7 @@ sealed partial class FilesWindow : Window
 
         SourceInitialized += (_, _) =>
         {
-            _h = new WindowInteropHelper(this).Handle; HwndSource.FromHwnd(_h).CompositionTarget.BackgroundColor = Colors.Transparent;
+            _h = new WindowInteropHelper(this).Handle; HwndSource.FromHwnd(_h).AddHook((nint _, int m, nint wp, nint lp, ref bool done) => _shellMenu?.Message(m, wp, lp, ref done) ?? 0); HwndSource.FromHwnd(_h).CompositionTarget.BackgroundColor = Colors.Transparent;
             Native.SetWindowLongW(_h, Native.GWL_STYLE, Native.GetWindowLongW(_h, Native.GWL_STYLE) & ~0x80000);   // Windows would draw its own three buttons under ours
             int on = 1; Native.DwmSetWindowAttribute(_h, 20, ref on, 4);
             int none = unchecked((int)0xFFFFFFFE); Native.DwmSetWindowAttribute(_h, 35, ref none, 4);   // "colour on title bars" in Windows would paint a strip behind our top row
@@ -92,7 +92,7 @@ sealed partial class FilesWindow : Window
         };
 
         static string Safe(string? f, string other) => f is not null && Directory.Exists(f) ? f : other;
-        NewTab(folder ?? Safe(_state.Left, Places.Home), Safe(_state.Right, Places.Downloads), _state.Two, pick); Fit(); LookAround();
+        NewTab(folder ?? Safe(_state.Left, Places.Home), Safe(_state.Right, Places.Downloads), _state.Two, pick); if (_state.Icons > 0) _viewIcon.Text = "\uE80A"; Fit(); LookAround();
     }
 
     static StackPanel With(string glyph, TextBlock text) { var r = new StackPanel { Orientation = Orientation.Horizontal }; var i = Make.Icon(glyph, 13, "Accent"); i.Margin = new(0, 0, 8, 0); r.Children.Add(i); r.Children.Add(text); return r; }
@@ -104,12 +104,14 @@ sealed partial class FilesWindow : Window
         var all = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
         if (!double.IsNaN(_state.X) && !double.IsNaN(_state.Y) && all.Contains(new Point(_state.X + 80, _state.Y + 20))) { WindowStartupLocation = WindowStartupLocation.Manual; Left = _state.X; Top = _state.Y; }
         else WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        // a second window lies a little lower than the first, or it would hide it completely
+        if (WindowStartupLocation == WindowStartupLocation.Manual && !_state.Max) { int more = 0; foreach (var p in System.Diagnostics.Process.GetProcessesByName("DriftdockFiles")) { more++; p.Dispose(); } more = Math.Max(0, more - 1) % 6; var room = SystemParameters.WorkArea; if (more > 0) { Left = Math.Max(room.Left, Math.Min(Left + more * 28, room.Right - Width)); Top = Math.Max(room.Top, Math.Min(Top + more * 28, room.Bottom - Height)); } }
         if (_state.Max) WindowState = WindowState.Maximized;
     }
     void Remember()
     {
         var b = RestoreBounds; if (b.IsEmpty) return;
-        (_state with { X = b.X, Y = b.Y, W = b.Width, H = b.Height, Max = WindowState == WindowState.Maximized, Two = Two, Left = _tab.Left.Folder, Right = _tab.Right.Folder.Length > 0 ? _tab.Right.Folder : _tab.Later }).Save();
+        (_state with { Pins = FilesState.Read().Pins, X = b.X, Y = b.Y, W = b.Width, H = b.Height, Max = WindowState == WindowState.Maximized, Two = Two, Left = _tab.Left.Folder, Right = _tab.Right.Folder.Length > 0 ? _tab.Right.Folder : _tab.Later }).Save();
     }
 
     public void Colours(Scheme s)
@@ -124,7 +126,7 @@ sealed partial class FilesWindow : Window
     public void AddTab(string folder) => NewTab(folder, Places.Downloads, false, null);
     void NewTab(string left, string right, bool two, string? pick)
     {
-        var t = new FileTab { Left = new(this, _state.Sort, _state.Down), Right = new(this, _state.Sort, _state.Down), Two = two }; t.Active = t.Left; _tabs.Add(t);
+        var t = new FileTab { Left = new(this, _state.Sort, _state.Down), Right = new(this, _state.Sort, _state.Down), Two = two }; t.Left.Icons = t.Right.Icons = _state.Icons; t.Active = t.Left; _tabs.Add(t);
         if (!two) t.Later = right; Use(t); t.Left.Go(left, pick); if (two) t.Right.Go(right);
     }
     void Use(FileTab t)
@@ -170,6 +172,21 @@ sealed partial class FilesWindow : Window
         EndSearch(); _tab.Active = p; Sides(); Moved(p); Picked(p);
     }
 
+    public bool Hidden => _state.Hidden;
+    /// <summary>Lines, big icons, bigger icons.</summary>
+    public void Zoom(int by)
+    {
+        int to = Math.Clamp(_state.Icons + by, 0, 2); if (to == _state.Icons) return; _state = _state with { Icons = to }; _viewIcon.Text = to == 0 ? "\uE8FD" : "\uE80A";
+        foreach (var t in _tabs) { t.Left.Icons = to; t.Right.Icons = to; } Say(to switch { 0 => "Lines", 1 => "Big icons", _ => "Bigger icons" });
+    }
+    void ToggleHidden() { _state = _state with { Hidden = !_state.Hidden }; foreach (var p in Panes.ToList()) p.Refresh(); Say(_state.Hidden ? "Hidden files are shown." : "Hidden files are not shown."); }
+
+    /// <summary>Folders the person put in the list on the left. Kept at once: several file windows can be open.</summary>
+    void Pin(string path, bool on)
+    {
+        var s = FilesState.Read(); var l = s.Pins.Where(p => !FileWork.Same(p, path)).ToList(); if (on) l.Add(path); (s with { Pins = l }).Save(); _state = _state with { Pins = l }; Say(on ? $"{Places.NameOf(path)} is in the list on the left now." : $"{Places.NameOf(path)} is out of the list."); _looked = default; LookAround();
+    }
+
     // ---- what the panes tell
     public void Moved(Pane p) { if (p != _tab.Active) return; _back.IsEnabled = p.CanBack || p.Results; _forward.IsEnabled = p.CanForward && !p.Results; Heads(); Side(); }
     public void Picked(Pane p) { if (p != _tab.Active) return; if (!_quiet.IsEnabled) Status(); if (_state.Preview) _glance.Show(p); }
@@ -182,20 +199,20 @@ sealed partial class FilesWindow : Window
     /// <summary>A short message at the bottom; empty goes back to the normal line.</summary>
     public void Say(string t) { _quiet.Stop(); if (t.Length == 0) { Status(); return; } _status.Text = t; _quiet.Start(); }
 
-    List<Place> _places = []; List<Drive> _drives = []; bool _looking; DateTime _looked;
+    List<Place> _places = []; List<string> _pins = []; List<Drive> _drives = []; bool _looking; DateTime _looked;
     /// <summary>Asks for the folders and drives off to the side: a network drive that is away can take long to say so.</summary>
     async void LookAround()
     {
         if (_looking || DateTime.UtcNow - _looked < TimeSpan.FromSeconds(3)) return; _looking = true;
-        try { (_places, _drives) = await Task.Run(() => (Places.All(), Places.Drives())); Side(); } finally { _looking = false; _looked = DateTime.UtcNow; }
+        try { (_places, _pins, _drives) = await Task.Run(() => (Places.All(), FilesState.Read().Pins.Where(Directory.Exists).ToList(), Places.Drives())); Side(); } finally { _looking = false; _looked = DateTime.UtcNow; }
     }
     void Side()
     {
         if (_tab is null) return; _side.Children.Clear();
-        foreach (var p in _places)
+        foreach (var p in _places.Concat(_pins.Select(x => new Place(Places.NameOf(x), "\uE840", x))))
         {
             bool here = !Active.Results && FileWork.Same(Active.Folder, p.Path); var r = new StackPanel { Orientation = Orientation.Horizontal };
-            var i = Make.Icon(p.Glyph, 14, here ? "Accent" : "Soft"); i.Width = 18; i.Margin = new(0, 0, 8, 0); r.Children.Add(i); r.Children.Add(Make.Text(p.Name, 13, here ? "Ink" : "Soft")); Put(r, p.Name, p.Path);
+            var i = Make.Icon(p.Glyph, 14, here ? "Accent" : "Soft"); i.Width = 18; i.Margin = new(0, 0, 8, 0); r.Children.Add(i); var n = Make.Text(p.Name, 13, here ? "Ink" : "Soft"); n.MaxWidth = 108; r.Children.Add(n); Put(r, p.Name, p.Path, _pins.Contains(p.Path));
         }
         _side.Children.Add(new Border { Height = 1, Background = Make.Brush("Hover"), Margin = new(10, 8, 10, 8) });
         foreach (var d in _drives)
@@ -205,11 +222,12 @@ sealed partial class FilesWindow : Window
             var fill = new Border { CornerRadius = new(2), HorizontalAlignment = HorizontalAlignment.Left, Width = 136 * Math.Clamp(d.Used, 0, 1) }; fill.SetResourceReference(Border.BackgroundProperty, "Fade"); track.Children.Add(fill);
             s.Children.Add(track); s.Children.Add(Make.Text(d.Free, 11.5, "Faint")); Put(s, d.Name, d.Path);
         }
-        void Put(UIElement c, string name, string path)
+        void Put(UIElement c, string name, string path, bool pinned = false)
         {
             var b = Make.Button(c, name, () => { EndSearch(); Active.Go(path); Active.FocusList(); }, false); b.HorizontalContentAlignment = HorizontalAlignment.Stretch; b.Padding = new(10, 7, 10, 7); b.IsTabStop = false; b.AllowDrop = true;
             b.MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Middle) AddTab(path); };
             b.DragOver += (_, e) => { var (files, move) = Pane.Plan(e, path); e.Handled = true; e.Effects = files is null ? DragDropEffects.None : move ? DragDropEffects.Move : DragDropEffects.Copy; Say(files is null ? "" : $"{(move ? "Move" : "Copy")} to {name}"); };
+            b.MouseRightButtonUp += (_, e) => { e.Handled = true; var m = new ContextMenu(); m.Items.Add(Make.Item("Open in a new tab", () => AddTab(path))); if (pinned) m.Items.Add(Make.Item("Take out of this list", () => Pin(path, false))); m.Items.Add(Make.Item("Properties", () => Shell.Properties(path, _h))); m.IsOpen = true; };
             b.DragLeave += (_, _) => Say("");
             b.Drop += (_, e) => { var (files, move) = Pane.Plan(e, path); e.Handled = true; e.Effects = files is null ? DragDropEffects.None : Take(files, path, move); };
             _side.Children.Add(b);

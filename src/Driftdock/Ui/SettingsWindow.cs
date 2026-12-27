@@ -37,6 +37,7 @@ sealed class SettingsWindow : Window
         Switch("Remember what I copy", "Kept in memory only, and forgotten when Driftdock closes. Passwords that a password manager marks as private are never kept.", s.ClipboardOn, v => app.Store.Set(x => x with { ClipboardOn = v }));
         Switch("Video mode", "Hides your clipboard, files, reminders and window names while you record.", s.VideoMode, v => app.Store.Set(x => x with { VideoMode = v }));
         Head("Files");
+        CheckBox? folders = null; folders = Switch("Open folders in Driftdock", "Folders, drives and Windows key + E open Driftdock's file window instead of File Explorer. Apps that say \"Show in folder\" and things like the Recycle Bin still use File Explorer. Only for you on this PC, and switching it off puts everything back.", FolderOpener.On, v => { if (!FolderOpener.Set(v, App.FilesExe)) folders!.IsChecked = FolderOpener.On; });
         Switch("Instant file search", "Keeps a list of the names and sizes of your files, on this PC only. It is made again about once a day, never during a game or on battery. Switching this off deletes the list.", s.FileList, v => app.Store.Set(x => x with { FileList = v }));
         Head("Start and updates");
         Switch("Start with Windows", "", app.StartsWithWindows, v => app.StartsWithWindows = v);
@@ -55,10 +56,10 @@ sealed class SettingsWindow : Window
         var a = live ?? (string.IsNullOrEmpty(about) ? null : Make.Text(about, 12.5, "Soft")); if (a is not null) { a.TextWrapping = TextWrapping.Wrap; a.Margin = new(0, 2, 0, 0); words.Children.Add(a); }
         var g = Make.Columns(Make.Star(), GridLength.Auto); g.Margin = new(0, 8, 0, 6); control.VerticalAlignment = VerticalAlignment.Center; g.Children.Add(words.At(0, 0)); g.Children.Add(control.At(0, 1)); _rows.Children.Add(g);
     }
-    void Switch(string title, string about, bool on, Action<bool> set)
+    CheckBox Switch(string title, string about, bool on, Action<bool> set)
     {
         var c = new CheckBox { IsChecked = on, Cursor = Cursors.Hand }; System.Windows.Automation.AutomationProperties.SetName(c, title);
-        c.Click += (_, _) => set(c.IsChecked == true); Row(title, about, c);
+        c.Click += (_, _) => set(c.IsChecked == true); Row(title, about, c); return c;
     }
 
     /// <summary>Which big picture shows on the desktop while something plays.</summary>

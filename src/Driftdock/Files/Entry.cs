@@ -4,19 +4,19 @@ using System.IO.Enumeration;
 namespace Driftdock.Files;
 
 /// <summary>One file or folder as it is on the disk.</summary>
-public sealed record Entry(string Name, string Path, bool IsFolder, long Size, DateTime Changed, bool Link);
+public sealed record Entry(string Name, string Path, bool IsFolder, long Size, DateTime Changed, bool Link, bool Hidden = false);
 
 public enum SortBy { Name, Changed, Size }
 
 public static class Listing
 {
-    /// <summary>What is in a folder. Hidden system files are left out, as File Explorer does. Throws when the folder can't be read.</summary>
-    public static List<Entry> Read(string folder, CancellationToken stop = default)
+    /// <summary>What is in a folder. Hidden files are left out unless asked for, and those of Windows itself always, as File Explorer does. Throws when the folder can't be read.</summary>
+    public static List<Entry> Read(string folder, CancellationToken stop = default, bool hidden = false)
     {
         var o = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false, RecurseSubdirectories = false, ReturnSpecialDirectories = false };
-        var all = new FileSystemEnumerable<Entry>(folder, (ref FileSystemEntry e) => new(e.FileName.ToString(), e.ToFullPath(), e.IsDirectory, e.IsDirectory ? -1 : e.Length, e.LastWriteTimeUtc.LocalDateTime, (e.Attributes & FileAttributes.ReparsePoint) != 0), o)
+        var all = new FileSystemEnumerable<Entry>(folder, (ref FileSystemEntry e) => new(e.FileName.ToString(), e.ToFullPath(), e.IsDirectory, e.IsDirectory ? -1 : e.Length, e.LastWriteTimeUtc.LocalDateTime, (e.Attributes & FileAttributes.ReparsePoint) != 0, (e.Attributes & FileAttributes.Hidden) != 0), o)
         {
-            ShouldIncludePredicate = (ref FileSystemEntry e) => (e.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0,
+            ShouldIncludePredicate = (ref FileSystemEntry e) => (e.Attributes & (hidden ? FileAttributes.System : FileAttributes.Hidden | FileAttributes.System)) == 0,
         };
         var list = new List<Entry>();
         foreach (var e in all) { if ((list.Count & 255) == 0) stop.ThrowIfCancellationRequested(); list.Add(e); }

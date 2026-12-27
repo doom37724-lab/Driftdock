@@ -36,6 +36,7 @@ sealed class App : Application
             // the app holds the other end of the input line: when it closes, this has to end too
             if (args.Contains("--tied")) new Thread(() => { try { while (Console.In.Read() >= 0) { } } catch (IOException) { } Environment.Exit(1); }) { IsBackground = true }.Start();
             Environment.ExitCode = Files.Scan.Run(root, file); return; }
+        if (args is ["--open-folders", var how, ..]) { Environment.ExitCode = FolderOpener.Set(how == "on", FilesExe) ? 0 : 1; return; }   // the uninstaller asks for "off"
         using var one = new Mutex(true, @"Local\" + Tag, out bool first);
         using var open = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\" + Tag + ".Open");
         using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\" + Tag + ".Quit");
@@ -290,7 +291,7 @@ sealed class App : Application
         }, DispatcherPriority.Normal, default, TimeSpan.FromSeconds(1.5));
     }
 
-    static string FilesExe => Path.Combine(AppContext.BaseDirectory, "DriftdockFiles.exe");
+    internal static string FilesExe => Path.Combine(AppContext.BaseDirectory, "DriftdockFiles.exe");
     /// <summary>Puts the file window on the dock, next to File Explorer, the first time only.</summary>
     void PinFiles()
     {

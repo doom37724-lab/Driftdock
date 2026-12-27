@@ -56,5 +56,8 @@ Lyrics, unread badges, several screens, Windows 10.
 - **Previews:** pictures, video, music, text and PDF, with Windows' own parts. A file is only read, never changed or run.
 - **Tests** use made-up files in a temporary folder only.
 
+- **Like File Explorer (0.7):** a box chooses files; it works with places, not with lines on the screen, so scrolled-away files count too. Big icons are only made while they can be seen. Windows' own menu runs in the file window's program; rename, delete, copy and cut are taken over so Undo keeps working.
+- **Opening folders (0.7, off by default):** adds an "open" for the classes Directory and Drive and for Windows key + E, in the person's own part of the registry only. The class Folder is left alone, because it also covers places that aren't on a disk. If another program already took that spot, nothing is changed. The uninstaller switches it off first.
+
 ### Start menu (added during 0.3)
 Its own glass window above the dock, 680 wide: search, up to 24 pinned apps, 6 recent files, all apps by letter, name, files, settings and power. Windows' pinned apps can't be read dependably, so it begins with common apps and the owner's own pins take over. The Windows key alone opens it: a keyboard hook on its own thread notices the key, sends an unused key so Windows' own Start stays closed, and never holds anything back. The hook is removed while something is full screen. Restart and shut down are never forced, so unsaved work can still stop them.

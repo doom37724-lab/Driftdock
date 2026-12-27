@@ -107,11 +107,11 @@
   <!-- the file lists -->
   <DataTemplate x:Key="FileRow">
     <Grid Height="34" Opacity="{Binding Seen}"><Grid.ColumnDefinitions><ColumnDefinition Width="28" /><ColumnDefinition Width="*" /><ColumnDefinition Width="{DynamicResource DateWidth}" /><ColumnDefinition Width="78" /></Grid.ColumnDefinitions>
-      <TextBlock x:Name="folder" Text="&#xE8B7;" FontFamily="{StaticResource Icons}" FontSize="16" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" />
-      <Image x:Name="icon" Source="{Binding Icon}" Width="18" Height="18" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="HighQuality" Visibility="Collapsed" />
+      <TextBlock x:Name="folder" Text="&#xE8B7;" FontFamily="{StaticResource Icons}" FontSize="16" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Tag="grab" />
+      <Image x:Name="icon" Tag="grab" Source="{Binding Icon}" Width="18" Height="18" HorizontalAlignment="Left" RenderOptions.BitmapScalingMode="HighQuality" Visibility="Collapsed" />
       <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0">
-        <TextBlock Text="{Binding Name}" FontFamily="{StaticResource Text}" FontSize="13" Foreground="{StaticResource Ink}" TextTrimming="CharacterEllipsis" />
-        <TextBlock x:Name="where" Text="{Binding Where}" FontFamily="{StaticResource Text}" FontSize="11" Foreground="{StaticResource Faint}" TextTrimming="CharacterEllipsis" /></StackPanel>
+        <TextBlock Tag="grab" HorizontalAlignment="Left" Text="{Binding Name}" FontFamily="{StaticResource Text}" FontSize="13" Foreground="{StaticResource Ink}" TextTrimming="CharacterEllipsis" />
+        <TextBlock x:Name="where" Tag="grab" HorizontalAlignment="Left" Text="{Binding Where}" FontFamily="{StaticResource Text}" FontSize="11" Foreground="{StaticResource Faint}" TextTrimming="CharacterEllipsis" /></StackPanel>
       <TextBlock Grid.Column="2" Text="{Binding When}" FontFamily="{StaticResource Text}" FontSize="12" Foreground="{StaticResource Soft}" VerticalAlignment="Center" />
       <TextBlock Grid.Column="3" Text="{Binding SizeText}" FontFamily="{StaticResource Text}" FontSize="12" Foreground="{StaticResource Soft}" VerticalAlignment="Center" HorizontalAlignment="Right" />
       <Border x:Name="bar" Grid.ColumnSpan="4" Height="2" CornerRadius="1" VerticalAlignment="Bottom" Background="{DynamicResource Fade}" Opacity=".8"><Border.RenderTransform><ScaleTransform ScaleX="{Binding Part}" /></Border.RenderTransform></Border></Grid>
@@ -127,6 +127,14 @@
         <Trigger Property="IsSelected" Value="True"><Setter TargetName="b" Property="Background" Value="#34FFFFFF" /></Trigger>
         <DataTrigger Binding="{Binding Drop}" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}" /></DataTrigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
   </Style>
+  <!-- the same files as big icons -->
+  <DataTemplate x:Key="FileTile">
+    <StackPanel Opacity="{Binding Seen}" Margin="4,8,4,4">
+      <Grid Height="{DynamicResource TilePic}" Margin="0,0,0,6"><TextBlock x:Name="folder" Tag="grab" Text="&#xE8B7;" FontFamily="{StaticResource Icons}" FontSize="{DynamicResource TileGlyph}" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <Image x:Name="icon" Tag="grab" Source="{Binding Big}" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality" Visibility="Collapsed" /></Grid>
+      <TextBlock Tag="grab" Text="{Binding Name}" FontFamily="{StaticResource Text}" FontSize="12.5" Foreground="{StaticResource Ink}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="34" /></StackPanel>
+    <DataTemplate.Triggers><DataTrigger Binding="{Binding IsFile}" Value="True"><Setter TargetName="folder" Property="Visibility" Value="Collapsed" /><Setter TargetName="icon" Property="Visibility" Value="Visible" /></DataTrigger></DataTemplate.Triggers>
+  </DataTemplate>
   <Style x:Key="FileList" TargetType="ListBox">
     <Setter Property="SelectionMode" Value="Extended" /><Setter Property="TextSearch.TextPath" Value="Name" /><Setter Property="ItemTemplate" Value="{StaticResource FileRow}" /><Setter Property="ItemContainerStyle" Value="{StaticResource FileItem}" />
     <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" /><Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel" /><Setter Property="FocusVisualStyle" Value="{x:Null}" />

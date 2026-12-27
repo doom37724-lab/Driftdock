@@ -18,6 +18,7 @@ sealed class Pane : Border
     readonly FileList _list = new(); readonly TextBlock _empty = Make.Text("", 13, "Soft"); readonly List<(SortBy by, Button b, TextBlock t, string name)> _heads = [];
     readonly DispatcherTimer _soon = new() { Interval = TimeSpan.FromMilliseconds(250) };
     readonly List<string> _before = [], _after = []; List<Row> _rows = []; CancellationTokenSource _stop = new(); FileSystemWatcher? _eye; Point? _down; Row? _downOn, _dropOn; bool _keepOthers, _toggle;
+    readonly Lasso _lasso; Point? _boxFrom; HashSet<string> _boxHad = []; bool _boxFlip; ItemsPanelTemplate? _lines; int _icons;
     bool _loading, _dirty, _counting, _countAgain; string? _want; CancellationTokenSource _count = new();
 
     public string Folder { get; private set; } = ""; public bool Results { get; private set; }
@@ -43,7 +44,8 @@ sealed class Pane : Border
         _list.SetResourceReference(StyleProperty, "FileList"); _list.Resources["DateWidth"] = new GridLength(0); System.Windows.Automation.AutomationProperties.SetName(_list, "Files");
         SizeChanged += (_, _) => { bool wide = ActualWidth > 430; _list.Resources["DateWidth"] = new GridLength(wide ? 92 : 0); head.ColumnDefinitions[1].Width = new(wide ? 92 : 0); ShowPath(false, true); };
         _empty.HorizontalAlignment = HorizontalAlignment.Center; _empty.TextWrapping = TextWrapping.Wrap; _empty.TextAlignment = TextAlignment.Center; _empty.Margin = new(20); _empty.IsHitTestVisible = false;
-        var body = new Grid(); body.Children.Add(_list); body.Children.Add(_empty);
+        var body = new Grid(); body.Children.Add(_list); body.Children.Add(_empty); _lasso = new(body, () => Scroller, Shape, Boxed); body.Children.Add(_lasso.Box);
+        _list.PreviewMouseWheel += (_, e) => { if (Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; _w.Zoom(e.Delta > 0 ? 1 : -1); } };
         var all = new DockPanel(); DockPanel.SetDock(top, Dock.Top); DockPanel.SetDock(head, Dock.Top); all.Children.Add(top); all.Children.Add(head); all.Children.Add(body); Child = all;
 
         _list.SelectionChanged += (_, _) => _w.Picked(this); GotKeyboardFocus += (_, _) => _w.Activate(this); PreviewMouseDown += (_, _) => _w.Activate(this);
@@ -65,7 +67,7 @@ sealed class Pane : Border
     public void Forward() => Step(_after, _before);
     void Step(List<string> from, List<string> to) { if (from.Count == 0) return; var was = Folder; var f = from[^1]; from.RemoveAt(from.Count - 1); to.Add(was); Set(f, was); }
     public void Up() { if (Results) { _w.EndSearch(); return; } var p = Places.Parts(Folder); if (p.Count > 1) Go(p[^2].path, Folder); }
-    void Set(string folder, string? pick) { Folder = folder; Results = false; _want = null; _dirty = false; StopCounting(); _rows = []; _list.ItemsSource = null; ShowPath(false, true); Watch(); Load(false, pick); _w.Moved(this); }
+    void Set(string folder, string? pick) { Folder = folder; Results = false; _want = null; _dirty = false; StopCounting(); _rows = []; _lasso.End(); _list.ItemsSource = null; Shapes(); ShowPath(false, true); Watch(); Load(false, pick); _w.Moved(this); }
     public void Refresh(string? pick = null) { if (!Results) Load(true, pick); }
     void StopCounting() { _count.Cancel(); _count = new(); _counting = _countAgain = false; }
     public void Close() { _stop.Cancel(); _count.Cancel(); _soon.Stop(); _eye?.Dispose(); _eye = null; }
@@ -98,12 +100,12 @@ sealed class Pane : Border
     async void Load(bool again, string? pick = null)
     {
         if (pick is not null) _want = pick; _stop.Cancel(); var stop = (_stop = new()).Token; var folder = Folder; if (!again) _empty.Text = "";
-        List<Row> rows; string? wrong = null; var (by, down) = (Sort, Down); _loading = true;
+        List<Row> rows; string? wrong = null; var (by, down) = (Sort, Down); bool hidden = _w.Hidden; _loading = true;
         try
         {
             rows = await Task.Run(() =>
             {
-                var all = Listing.Read(folder, stop); var size = all.Where(e => e.IsFolder && !e.Link).ToDictionary(e => e.Path, e => Sizes.Known(e.Path) ?? -1);
+                var all = Listing.Read(folder, stop, hidden); var size = all.Where(e => e.IsFolder && !e.Link).ToDictionary(e => e.Path, e => Sizes.Known(e.Path) ?? -1);
                 return Listing.Sort(all, by, down, e => e.IsFolder ? size.GetValueOrDefault(e.Path, -1) : e.Size).Select(e => new Row(e) { Size = e.IsFolder ? size.GetValueOrDefault(e.Path, -1) : e.Size }).ToList();
             }, stop);
         }
@@ -156,11 +158,11 @@ sealed class Pane : Border
     /// <summary>Search results take the place of the folder until the search is cleared.</summary>
     public void ShowResults(List<Entry> found, string empty, bool again)
     {
-        _stop.Cancel(); _loading = false; StopCounting(); _soon.Stop(); bool first = !Results; Results = true; if (first) ShowPath(false, true);
+        _stop.Cancel(); _loading = false; StopCounting(); _soon.Stop(); bool first = !Results; Results = true; if (first) { _lasso.End(); _list.ItemsSource = null; Shapes(); ShowPath(false, true); }
         Show(found.Select(e => new Row(e) { Size = e.IsFolder && !e.Link ? Sizes.Known(e.Path) ?? -1 : e.Size, Where = Places.Short(Path.GetDirectoryName(e.Path) ?? "") }).ToList(), empty, again, null);
         if (!again && _rows.Count > 0) Pick([_rows[0]]);   // after a file job nothing new gets chosen: the next key press could hit the wrong file
     }
-    public void EndResults() { if (!Results) return; Results = false; _rows = []; _list.ItemsSource = null; ShowPath(false, true); Load(false); }
+    public void EndResults() { if (!Results) return; Results = false; _rows = []; _lasso.End(); _list.ItemsSource = null; Shapes(); ShowPath(false, true); Load(false); }
 
     // ---- the path line
     void ShowPath(bool edit, bool rebuild = false)
@@ -192,7 +194,7 @@ sealed class Pane : Border
     public void FocusList() { if (App.Quiet) return; if (_list.SelectedItem is { } s) { _list.UpdateLayout(); if (_list.ItemContainerGenerator.ContainerFromItem(s) is ListBoxItem i) { var had = Chosen; i.Focus(); if (_list.SelectedItems.Count != had.Count) Pick(had); return; } } _list.Focus(); }
     public void Pick(IEnumerable<Row> rows) => _list.Choose(rows);
     public void PickAll() => _list.SelectAll();
-    public void Light() { var cut = _w.CutNow; foreach (var r in _rows) r.Seen = cut.Contains(r.E.Path) ? .45 : 1; }
+    public void Light() { var cut = _w.CutNow; foreach (var r in _rows) r.Seen = cut.Contains(r.E.Path) ? .45 : r.E.Hidden ? .6 : 1; }
     public bool Lit { set { if (value) SetResourceReference(BorderBrushProperty, "Hover"); else BorderBrush = Brushes.Transparent; } }
     static Row? Under(object? source) { var d = source as DependencyObject; while (d is not null and not ListBoxItem) d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d); return (d as ListBoxItem)?.DataContext as Row; }
     static bool OnBar(object? source) { var d = source as DependencyObject; while (d is not null) { if (d is System.Windows.Controls.Primitives.ScrollBar) return true; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d); } return false; }
@@ -201,23 +203,63 @@ sealed class Pane : Border
     Row? Pressed => _downOn is { } d ? _rows.Find(x => x.E.Path == d.E.Path) : null;
     void Press(object s, MouseButtonEventArgs e)
     {
-        _down = null; _keepOthers = false; if (OnBar(e.OriginalSource)) return;
-        var r = _downOn = Under(e.OriginalSource); if (r is null) { _list.UnselectAll(); _list.Focus(); return; }
-        if (e.ClickCount == 2) { e.Handled = true; _w.Open(this, r.E); return; }
+        _down = _boxFrom = null; _keepOthers = false; if (OnBar(e.OriginalSource)) return; var mod = Keyboard.Modifiers;
+        // an empty spot, or the empty part of a line that isn't chosen, may be the start of a box; the name and the icon drag the file itself
+        if (Under(e.OriginalSource) is not { } on || !_list.SelectedItems.Contains(on) && !Grab(e.OriginalSource)) { _boxFrom = e.GetPosition(_list); _boxFlip = mod == ModifierKeys.Control; _boxHad = mod is ModifierKeys.Control or ModifierKeys.Shift ? Chosen.Select(x => x.E.Path).ToHashSet(StringComparer.OrdinalIgnoreCase) : []; }
+        var r = _downOn = Under(e.OriginalSource); if (r is null) { if (mod is not (ModifierKeys.Control or ModifierKeys.Shift)) _list.UnselectAll(); _list.Focus(); return; }
+        if (e.ClickCount == 2) { e.Handled = true; _boxFrom = null; _w.Open(this, r.E); return; }
         _down = e.GetPosition(this);
         // pressing on one of several chosen files must not drop the others: it may be the start of a drag
         _toggle = Keyboard.Modifiers == ModifierKeys.Control; if ((Keyboard.Modifiers == ModifierKeys.None && _list.SelectedItems.Count > 1 || _toggle) && _list.SelectedItems.Contains(r)) { _keepOthers = true; e.Handled = true; _list.Focus(); }
     }
-    void Release(object s, MouseButtonEventArgs e) { if (_keepOthers && Pressed is { } r) { if (_toggle) _list.SelectedItems.Remove(r); else Pick([r]); } _down = null; _keepOthers = false; }
+    void Release(object s, MouseButtonEventArgs e) { if (_keepOthers && Pressed is { } r) { if (_toggle) _list.SelectedItems.Remove(r); else Pick([r]); } _down = _boxFrom = null; _keepOthers = false; }
+    static bool Grab(object? source) => source is FrameworkElement { Tag: "grab" };
     void Drag(object s, MouseEventArgs e)
     {
+        if (_boxFrom is { } b)
+        {
+            if (e.LeftButton != MouseButtonState.Pressed) { _boxFrom = null; return; }
+            var at = e.GetPosition(_list); e.Handled = true; if (Math.Abs(at.X - b.X) < 4 && Math.Abs(at.Y - b.Y) < 4) return; _boxFrom = _down = null; _keepOthers = false; _lasso.Begin(b, at); return;
+        }
         if (_down is not { } p || e.LeftButton != MouseButtonState.Pressed || _downOn is null) return;
         var d = e.GetPosition(this) - p; if (Math.Abs(d.X) < 6 && Math.Abs(d.Y) < 6) return;
         _down = null; _keepOthers = false; if (Pressed is not { } r) return; if (!_list.SelectedItems.Contains(r)) Pick([r]);
         // what the other side says it did is not acted on: Driftdock never deletes because of a drag
-        Own = true; try { DragDrop.DoDragDrop(_list, FileClip.Data(Selected.Select(x => x.Path).ToList(), false), DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link); } catch (System.Runtime.InteropServices.COMException) { } finally { Own = false; }
+        var tag = new DragTag(_list, r.IsFile ? r.Icon : null, Selected.Count == 1 ? r.Name : Selected.Count + " things");
+        Own = true; try { DragDrop.DoDragDrop(_list, FileClip.Data(Selected.Select(x => x.Path).ToList(), false), DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link); } catch (System.Runtime.InteropServices.COMException) { } finally { Own = false; tag.Dispose(); }
         _w.Say("");
     }
+
+    // ---- the box, and lines or big icons
+    void Boxed(List<int> hit)
+    {
+        // Ctrl turns the files in the box around, Shift adds them; the lines may have been read again meanwhile, so what was chosen is remembered by name
+        var now = hit.Where(i => i < _rows.Count).Select(i => _rows[i]).ToHashSet(); Pick(_rows.Where(r => _boxHad.Contains(r.E.Path) ? !_boxFlip || !now.Contains(r) : now.Contains(r)).ToList());
+    }
+    Tiles? _tiles; Tiles? TilesNow => _icons == 0 || Results ? null : _tiles is { } t && PresentationSource.FromVisual(t) is not null ? t : _tiles = Find(_list);
+    static Tiles? Find(DependencyObject o) { for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) if (VisualTreeHelper.GetChild(o, i) is var c && (c as Tiles ?? Find(c)) is { } t) return t; return null; }
+    (int, int, Size) Shape()
+    {
+        if (TilesNow is { } t) return (_rows.Count, t.Cols, t.Cell);
+        double high = Scroller is { } s && _rows.Count > 0 ? s.ExtentHeight / _rows.Count : 0; return (_rows.Count, 1, new(Math.Max(1, _list.ActualWidth), high));   // every line is as high as the others
+    }
+    /// <summary>0: lines. 1 and 2: big and bigger icons. Search results are always lines, they need room for the folder.</summary>
+    public int Icons { set { if (_icons == value) return; _icons = value; if (Folder.Length == 0) return; var had = Chosen; _lasso.End(); _list.ItemsSource = null; Shapes(); _list.ItemsSource = _rows; Pick(had); if (had.Count > 0) _list.ScrollIntoView(had[0]); } }
+    void Shapes()
+    {
+        _lines ??= _list.ItemsPanel; bool big = _icons > 0 && !Results; double pic = _icons == 2 ? 128 : 72; Tiles.Wish = _icons == 2 ? new(168, 186) : new(116, 130);
+        _list.Resources["TilePic"] = pic; _list.Resources["TileGlyph"] = pic * .72; _tiles = null;
+        _list.ItemTemplate = (DataTemplate)Application.Current.Resources[big ? "FileTile" : "FileRow"]; _list.ItemsPanel = big ? new ItemsPanelTemplate(new FrameworkElementFactory(typeof(Tiles))) : _lines;
+    }
+    /// <summary>The arrow keys among big icons, where up and down go a whole row.</summary>
+    public bool Arrow(Key k, bool more)
+    {
+        if (TilesNow is not { } t || _rows.Count == 0) return false; int by = k switch { Key.Left => -1, Key.Right => 1, Key.Up => -t.Cols, Key.Down => t.Cols, _ => 0 }; if (by == 0) return false;
+        var chosen = Chosen; int at = _head is { } h && chosen.Contains(h) ? _rows.IndexOf(h) : chosen.Count > 0 ? _rows.IndexOf(chosen[^1]) : -1; int to = at < 0 ? 0 : at + by; if (to < 0 || to >= _rows.Count) to = at;
+        if (!more || _tail is null || !chosen.Contains(_tail)) _tail = more && at >= 0 ? _rows[at] : _rows[to]; _head = _rows[to]; int from = _rows.IndexOf(_tail);
+        Pick(more ? _rows.GetRange(Math.Min(from, to), Math.Abs(from - to) + 1) : [_head]); _list.ScrollIntoView(_head); return true;
+    }
+    Row? _head, _tail;
 
     /// <summary>True while files are being dragged out of this window.</summary>
     public static bool Own { get; private set; }
