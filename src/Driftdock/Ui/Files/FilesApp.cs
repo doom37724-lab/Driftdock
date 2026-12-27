@@ -33,7 +33,7 @@ sealed record FilesState
 public sealed class FilesApp : Application
 {
     static string Tag => @"Local\Driftdock.Files" + (App.Test ? ".Test" : "");
-    Scheme _scheme = Scheme.Neutral; DateTime _at; FileSystemWatcher? _eye; bool _busy; FilesWindow? _win; readonly string? _start;
+    Scheme _scheme = Scheme.Neutral; DateTime _at; FileSystemWatcher? _eye; bool _busy, _again; FilesWindow? _win; readonly string? _start;
 
     FilesApp(string? start)
     {
@@ -79,8 +79,8 @@ public sealed class FilesApp : Application
 
     async void Colours()
     {
-        if (_busy) return; _busy = true; _at = DateTime.UtcNow;
-        try { var got = await Task.Run(() => App.Running && Follower.Told() is { } dock ? dock : Wallpaper.Read(new Store().Now)); if (got != _scheme) { _scheme = got; Make.Colours(got); _win!.Colours(got); } }
+        if (_busy) { _again = true; return; } _busy = true; _at = DateTime.UtcNow;   // the dock wrote new colours during the last look
+        try { do { _again = false; var got = await Task.Run(() => App.Running && Follower.Told() is { } dock ? dock : Wallpaper.Read(new Store().Now)); if (got != _scheme) { _scheme = got; Make.Colours(got); _win!.Colours(got); } } while (_again); }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.ExternalException) { Log.Write("Could not read the wallpaper colours", ex); }
         finally { _busy = false; }
     }

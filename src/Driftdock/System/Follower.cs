@@ -33,6 +33,6 @@ sealed class Follower
 
     // the file window is a program of its own; it takes the dock's colours instead of looking for itself, so both always match
     static string FileName => Path.Combine(Log.Folder, "colours.json");
-    public static void Tell(Scheme s) { try { Directory.CreateDirectory(Log.Folder); File.WriteAllText(FileName + ".new", JsonSerializer.Serialize(s)); File.Move(FileName + ".new", FileName, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
+    public static void Tell(Scheme s) { try { Directory.CreateDirectory(Log.Folder); File.WriteAllText(FileName + ".new", JsonSerializer.Serialize(s)); Store.Swap(FileName, 5); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
     public static Scheme? Told() { try { return File.Exists(FileName) && JsonSerializer.Deserialize<Scheme>(File.ReadAllText(FileName)) is { Cover: > 0 } s ? s : null; } catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return null; } }
 }

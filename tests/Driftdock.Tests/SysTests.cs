@@ -25,6 +25,26 @@ public class ReminderTests
     [InlineData("meeting 14:00", "Meeting", "2026-12-20 14:00")]
     [InlineData("in 5 min", "Reminder", "2026-12-19 15:05")]
     [InlineData("snack at 12am", "Snack", "2026-12-20 00:00")]
+    // hours and minutes together
+    [InlineData("oven in 1 hour 30 minutes", "Oven", "2026-12-19 16:30")]
+    [InlineData("oven in 1 hour and 30 min", "Oven", "2026-12-19 16:30")]
+    [InlineData("oven in 2 hrs, 5 mins", "Oven", "2026-12-19 17:05")]
+    [InlineData("oven in 1h 30m", "Oven", "2026-12-19 16:30")]
+    [InlineData("in an hour and 15 minutes call mum", "Call mum", "2026-12-19 16:15")]
+    [InlineData("in 0 hours 20 minutes tea", "Tea", "2026-12-19 15:20")]
+    [InlineData("oven in an hour and a half", "Oven", "2026-12-19 16:30")]
+    [InlineData("oven in 2 hours and a half", "Oven", "2026-12-19 17:30")]
+    [InlineData("egg in a minute and a half", "Egg", "2026-12-19 15:01:30")]
+    [InlineData("in a day and a half plants", "Plants", "2026-12-21 03:00")]
+    // a number that says something else stays in the text
+    [InlineData("run 30 minutes at 6pm", "Run 30 minutes", "2026-12-19 18:00")]
+    [InlineData("in 1 hour run 30 minutes", "Run 30 minutes", "2026-12-19 16:00")]
+    [InlineData("in 1 hour and run 30 minutes", "And run 30 minutes", "2026-12-19 16:00")]
+    [InlineData("in an hour 20 minute nap", "20 minute nap", "2026-12-19 16:00")]
+    [InlineData("in 10 min 30 min walk", "30 min walk", "2026-12-19 15:10")]
+    [InlineData("in 2 days 30 minutes run", "30 minutes run", "2026-12-21 15:00")]
+    [InlineData("in 1 hour 2 eggs", "2 eggs", "2026-12-19 16:00")]
+    [InlineData("in 2 hours read friday report", "Read friday report", "2026-12-19 17:00")]
     public void Reads(string typed, string text, string due) => Assert.Equal((text, DateTime.Parse(due)), ReminderText.Read(typed, Now));
     [Theory]
     [InlineData("buy milk")]
@@ -32,8 +52,48 @@ public class ReminderTests
     [InlineData("at 25:00 x")]
     [InlineData("x 13pm")]
     [InlineData("x 10:75")]
+    [InlineData("in 0 min x")]
+    [InlineData("dentist on friday")]
+    [InlineData("friday report")]
     [InlineData("")]
     public void AsksWhenThereIsNoTime(string typed) => Assert.Null(ReminderText.Read(typed, Now));
+
+    static readonly DateTime Monday = new(2026, 12, 21, 12, 0, 0);
+    [Theory]
+    [InlineData("dentist on friday at 3pm", "Dentist", "2026-12-25 15:00")]
+    [InlineData("on Friday at 3pm dentist", "Dentist", "2026-12-25 15:00")]
+    [InlineData("remind me on friday at 3pm to call mum", "Call mum", "2026-12-25 15:00")]
+    [InlineData("on friday call mum at 3pm", "Call mum", "2026-12-25 15:00")]
+    [InlineData("dentist at 3pm on friday", "Dentist", "2026-12-25 15:00")]
+    [InlineData("dentist next friday 15:00", "Dentist", "2026-12-25 15:00")]
+    [InlineData("dentist on next friday, at 15:00", "Dentist", "2026-12-25 15:00")]
+    [InlineData("dentist this fri at 3pm", "Dentist", "2026-12-25 15:00")]
+    [InlineData("dentist friday 3pm", "Dentist", "2026-12-25 15:00")]
+    [InlineData("dentist thurs 3pm", "Dentist", "2026-12-24 15:00")]
+    [InlineData("dentist 3pm friday", "Dentist", "2026-12-25 15:00")]
+    [InlineData("dentist tuesday at 8", "Dentist", "2026-12-22 08:00")]
+    [InlineData("brunch on sun at 11am", "Brunch", "2026-12-27 11:00")]
+    [InlineData("report by friday at 3pm", "Report", "2026-12-25 15:00")]
+    [InlineData("party friday night at 9", "Party", "2026-12-25 21:00")]
+    [InlineData("run on friday morning at 7", "Run", "2026-12-25 07:00")]
+    [InlineData("read friday report on wednesday at 3pm", "Read friday report", "2026-12-23 15:00")]
+    // today's own weekday: today while there is time, or else a week later
+    [InlineData("gym on monday at 6pm", "Gym", "2026-12-21 18:00")]
+    [InlineData("gym on monday at 6", "Gym", "2026-12-21 18:00")]
+    [InlineData("gym on monday at 9am", "Gym", "2026-12-28 09:00")]
+    [InlineData("gym on monday morning at 9", "Gym", "2026-12-28 09:00")]
+    [InlineData("gym next monday at 6pm", "Gym", "2026-12-28 18:00")]
+    // as before: here the weekday belongs to the text, or another day was named
+    [InlineData("read friday report at 3pm", "Read friday report", "2026-12-21 15:00")]
+    [InlineData("friday report at 3pm", "Friday report", "2026-12-21 15:00")]
+    [InlineData("ask about friday at 3pm", "Ask about friday", "2026-12-21 15:00")]
+    [InlineData("ask about next friday at 3pm", "Ask about next friday", "2026-12-21 15:00")]
+    [InlineData("go over friday's plan at 3pm", "Go over friday's plan", "2026-12-21 15:00")]
+    [InlineData("work on friday's plan at 3pm", "Work on friday's plan", "2026-12-21 15:00")]
+    [InlineData("see where the cat sat at 3pm", "See where the cat sat", "2026-12-21 15:00")]
+    [InlineData("money at 3pm", "Money", "2026-12-21 15:00")]
+    [InlineData("prepare friday meeting tomorrow at 3pm", "Prepare friday meeting", "2026-12-22 15:00")]
+    public void ReadsAWeekday(string typed, string text, string due) => Assert.Equal((text, DateTime.Parse(due), Every.Once), ReminderText.ReadAll(typed, Monday));
 }
 
 public class RepeatTests
@@ -50,6 +110,8 @@ public class RepeatTests
     [InlineData("call mum every saturday at 6pm", "Call mum", "2026-12-19 18:00", Every.Week)]
     [InlineData("call mum every saturday at 1pm", "Call mum", "2026-12-26 13:00", Every.Week)]
     [InlineData("pizza in 12 min", "Pizza", "2026-12-19 15:12", Every.Once)]
+    [InlineData("report for friday every day at 9", "Report for friday", "2026-12-20 09:00", Every.Day)]
+    [InlineData("check friday every day at 9", "Check friday", "2026-12-20 09:00", Every.Day)]
     public void Reads(string typed, string text, string due, Every every) => Assert.Equal((text, DateTime.Parse(due), every), ReminderText.ReadAll(typed, Now));
     [Theory] [InlineData("buy milk")] [InlineData("water every plant")] public void StillAsks(string typed) => Assert.Null(ReminderText.ReadAll(typed, Now));
 
@@ -186,6 +248,37 @@ public class StoreTests : IDisposable
         var open = new FileStream(_d + "/settings.json", FileMode.Open, FileAccess.Read, FileShare.Read); var let = Task.Run(async () => { await Task.Delay(50); open.Dispose(); });
         s.Set(x => x with { DockOn = false }); await let; Assert.False(new Store(_d).Now.DockOn);
     }
+    string F => _d + "/settings.json";
+    /// <summary>Settings with one reminder, read once more so there is a copy from that start.</summary>
+    void Good() { new Store(_d).Set(s => s with { VideoMode = true, FilesPinned = true, Pins = [new("Mine", "mine.exe")], Reminders = [new(Guid.NewGuid(), "x", DateTime.Now)] }); _ = new Store(_d); }
+    [Theory] [InlineData("")] [InlineData("\0\0\0\0\0\0\0\0")] [InlineData("{\"DockOn\": true, \"Remi")] [InlineData("null")]
+    public void ADamagedFileCostsNothing(string left)
+    {
+        Good(); File.WriteAllText(F, left); var s = new Store(_d); Assert.True(s.Now.VideoMode); Assert.Single(s.Now.Reminders); Assert.Equal("Mine", s.Now.Pins!.Single().Name); Assert.Equal(left, File.ReadAllText(F + ".broken"));
+        Assert.Single(new Store(_d).Now.Reminders);   // the damaged one never takes the place of the copy
+        s.Set(x => x with { DockOn = false }); var b = new Store(_d).Now; Assert.False(b.DockOn); Assert.Single(b.Reminders);
+    }
+    [Theory] [InlineData("")] [InlineData("\0\0\0\0")] public void ADamagedFileWithoutACopyStartsAfresh(string left)
+    {
+        File.WriteAllText(F, left); var s = new Store(_d); Assert.Equal(new Settings().HotkeyKey, s.Now.HotkeyKey); s.Set(x => x with { VideoMode = true }); Assert.True(new Store(_d).Now.VideoMode);
+    }
+    [Fact] public async Task AFileThatIsShutForAMomentIsWaitedFor()
+    {
+        Good(); File.Delete(F + ".bak"); var open = new FileStream(F, FileMode.Open, FileAccess.Read, FileShare.None); var let = Task.Run(async () => { await Task.Delay(200); open.Dispose(); });
+        Assert.Single(new Store(_d).Now.Reminders); await let;
+    }
+    [Theory] [InlineData(true)] [InlineData(false)] public void AFileThatStaysShutIsNeverWrittenOver(bool copy)
+    {
+        Good(); if (!copy) File.Delete(F + ".bak"); var was = File.ReadAllText(F); Store s; int told = 0;
+        using (new FileStream(F, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            s = new Store(_d); s.Changed += () => told++; Assert.Equal(copy ? 1 : 0, s.Now.Reminders.Count); Assert.False(s.Again());
+        }
+        s.Set(x => x with { Pins = [], FilesPinned = true }); Assert.Equal(was, File.ReadAllText(F));   // what Driftdock does by itself at the start
+        Assert.True(s.Again()); Assert.Equal(2, told); Assert.Single(s.Now.Reminders); Assert.Equal("Mine", s.Now.Pins!.Single().Name); Assert.False(s.Again());
+        s.Set(x => x with { DockOn = false }); Assert.False(new Store(_d).Now.DockOn);
+    }
+    [Fact] public void NoFileAtAllIsANewStart() { var s = new Store(_d); Assert.Empty(s.Now.Reminders); Assert.False(s.Again()); s.Set(x => x with { VideoMode = true }); Assert.True(new Store(_d).Now.VideoMode); }
     [Fact] public void EmptyWordsInTheFile() { File.WriteAllText(_d + "/settings.json", "{\"Reminders\":null}"); Assert.Empty(new Store(_d).Now.Reminders); }
 }
 
@@ -218,6 +311,31 @@ public class UpdateTests : IDisposable
         var u = new Updates(() => new Fake(_ => new(HttpStatusCode.OK) { Content = new ByteArrayContent(Encoding.ASCII.GetBytes(body)) }));
         var f = await u.Download(R(Json())!, _d);
         Assert.Equal(ok, f is not null); Assert.Equal(ok ? 1 : 0, Directory.GetFiles(_d).Length);
+    }
+
+    /// <summary>Gives its bytes one by one with a pause before each, and then nothing more, like a connection that died without a word.</summary>
+    sealed class Slow(byte[] b, int pause, bool dies) : Stream
+    {
+        int _at;
+        public override async ValueTask<int> ReadAsync(Memory<byte> to, CancellationToken c = default) { if (_at == b.Length) { if (dies) await Task.Delay(-1, c); return 0; } await Task.Delay(pause, c); to.Span[0] = b[_at++]; return 1; }
+        public override bool CanRead => true; public override bool CanSeek => false; public override bool CanWrite => false; public override long Length => throw new NotSupportedException(); public override long Position { get => _at; set => throw new NotSupportedException(); }
+        public override void Flush() { } public override int Read(byte[] a, int o, int n) => throw new NotSupportedException(); public override long Seek(long o, SeekOrigin s) => throw new NotSupportedException(); public override void SetLength(long v) => throw new NotSupportedException(); public override void Write(byte[] a, int o, int n) => throw new NotSupportedException();
+    }
+    static Updates From(byte[] b, int pause, bool dies, int patience) => new(() => new Fake(_ => new(HttpStatusCode.OK) { Content = new StreamContent(new Slow(b, pause, dies)) })) { Patience = TimeSpan.FromMilliseconds(patience) };
+    [Fact] public async Task ADownloadThatStopsIsGivenUpAndCanBeTriedAgain()
+    {
+        Assert.Null(await From(File1[..4], 1, true, 300).Download(R(Json())!, _d).WaitAsync(TimeSpan.FromSeconds(10))); Assert.Empty(Directory.GetFiles(_d));
+        Assert.NotNull(await From(File1, 1, false, 5000).Download(R(Json())!, _d));
+    }
+    [Fact] public async Task ASlowOneMayTakeItsTime() => Assert.NotNull(await From(File1, 150, false, 1000).Download(R(Json())!, _d));   // longer than its patience altogether, never in between
+    [Fact] public async Task ClosingSettingsStopsIt()
+    {
+        using var stop = new CancellationTokenSource(200); Assert.Null(await From(File1[..4], 1, true, 60_000).Download(R(Json())!, _d, null, stop.Token).WaitAsync(TimeSpan.FromSeconds(10))); Assert.Empty(Directory.GetFiles(_d));
+    }
+    [Fact] public void KnowsItsOwnReminders()
+    {
+        Assert.Equal(new Version(0, 8, 0), Updates.Noted("Driftdock 0.8.0 is out: open Settings to update")); Assert.Equal(new Version(1, 2, 3), Updates.Noted(Updates.Note(new(1, 2, 3))));
+        foreach (var own in new[] { "Driftdock ", "Driftdock", "Driftdock demo for Sam", "Driftdock 0.8.0 is out", "Driftdock 0.8.0 is out: open Settings to update!", "Tell Sam Driftdock 0.8.0 is out: open Settings to update", "" }) Assert.Null(Updates.Noted(own));
     }
 }
 

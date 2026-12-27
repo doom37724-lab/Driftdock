@@ -22,6 +22,13 @@ public sealed class Updates(Func<HttpMessageHandler>? handler = null)
 
     public static Version Mine { get; } = typeof(Updates).Assembly.GetName().Version is { } v ? new(v.Major, v.Minor, v.Build) : new(0, 0, 0);
 
+    /// <summary>The reminder about a new version, and back: the version such a reminder is about, or null for the owner's own words.</summary>
+    internal static string Note(Version v) => $"Driftdock {v} is out: open Settings to update";
+    internal static Version? Noted(string text) => text.StartsWith("Driftdock ", StringComparison.Ordinal) && Version.TryParse(text.Split(' ')[1], out var v) && text == Note(v) ? v : null;
+
+    /// <summary>A download that brings nothing for this long has stopped.</summary>
+    internal TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(30);
+
     HttpClient Client()
     {
         var c = new HttpClient(handler?.Invoke() ?? new SocketsHttpHandler { UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(10) }, true);
@@ -70,16 +77,19 @@ public sealed class Updates(Func<HttpMessageHandler>? handler = null)
         try
         {
             Directory.CreateDirectory(folder);
+            // the client's own time limit ends once the first answer is there, so every piece gets one of its own
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(stop); wait.CancelAfter(Patience);
             using var c = Client(); c.Timeout = TimeSpan.FromMinutes(15);
-            using var a = await c.GetAsync(r.SetupUrl, HttpCompletionOption.ResponseHeadersRead, stop);
+            using var a = await c.GetAsync(r.SetupUrl, HttpCompletionOption.ResponseHeadersRead, wait.Token);
             if (!a.IsSuccessStatusCode) return null;
             using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            await using (var from = await a.Content.ReadAsStreamAsync(stop))
+            await using (var from = await a.Content.ReadAsStreamAsync(wait.Token))
             await using (var to = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None))
             {
                 var buf = new byte[128 * 1024]; long got = 0; int n;
-                while ((n = await from.ReadAsync(buf, stop)) > 0)
+                while (true)
                 {
+                    wait.CancelAfter(Patience); if ((n = await from.ReadAsync(buf, wait.Token)) == 0) break;
                     if ((got += n) > r.Size) return null;
                     sha.AppendData(buf, 0, n); await to.WriteAsync(buf.AsMemory(0, n), stop); progress?.Report((double)got / r.Size);
                 }

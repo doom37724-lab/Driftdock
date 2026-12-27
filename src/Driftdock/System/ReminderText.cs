@@ -5,9 +5,11 @@ namespace Driftdock.Sys;
 /// <summary>Reads a reminder typed in plain words: "pizza in 12 min", "call mum at 6pm", "bins tomorrow 8:30".</summary>
 public static partial class ReminderText
 {
-    [GeneratedRegex(@"\bin\s+(?:(\d{1,3})|half\s+an|an?)\s*(minutes?|mins?|m|hours?|hrs?|h|days?|d)\b", RegexOptions.IgnoreCase)] private static partial Regex In();
+    [GeneratedRegex(@"\bin\s+(?:(\d{1,3})|(?<half>half)\s+an|an?)\s*(minutes?|mins?|m|hours?|hrs?|h|days?|d)\b(?:(\s+and\s+a\s+half\b)|(?<=h|hrs?|hours?)\s*(?:,|and\b)?\s*(\d{1,3})\s*(?:minutes|minute(?!\s+\w)|mins?|m)\b)?", RegexOptions.IgnoreCase)] private static partial Regex In();   // not "in an hour 20 minute nap"
     [GeneratedRegex(@"\b(?:(tomorrow|today|tonight)\s*)?(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b|\b(?:(tomorrow|today|tonight)\s*)?(?:at\s+)?(\d{1,2}):(\d{2})\b|\b(?:(tomorrow|today|tonight)\s+)?at\s+(\d{1,2})\b", RegexOptions.IgnoreCase)] private static partial Regex At();
     [GeneratedRegex(@"\b(tomorrow|tonight)\b", RegexOptions.IgnoreCase)] private static partial Regex Day();
+    // "about friday" and "until friday" say what it is about, not when; "every fri" asks for something this can't do
+    [GeneratedRegex(@"(?<!\b(?:on|by|next|this|about|for|from|until|till|before|after|every|each|other)\s+)\b((?:(?:on|by|next|this)\s+)*)((?:mon|tues|wednes|thurs|fri|satur|sun)day|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)\b(?!['\u2019-])(?:\s+(morning|afternoon|evening|night)\b)?", RegexOptions.IgnoreCase)] private static partial Regex Weekday();
 
     [GeneratedRegex(@"\b(?:every|each)\s+(day|morning|evening|weekday|workday|week|(?:mon|tues|wednes|thurs|fri|satur|sun)day)s?\b", RegexOptions.IgnoreCase)] private static partial Regex Again();
 
@@ -18,7 +20,7 @@ public static partial class ReminderText
         if (!m.Success) return Read(typed, now) is var (t, d) ? (t, d, Every.Once) : null;
         var word = m.Groups[1].Value.ToLowerInvariant(); var left = typed.Remove(m.Index, m.Length);
         // Read as if the day had just begun: "every day at 9" typed at noon means 9 in the morning, not tonight.
-        if (Read(left, In().IsMatch(left) ? now : now.Date) is var (text, due))
+        if (Read(left, In().IsMatch(left) ? now : now.Date, false) is var (text, due))
         {
             if (word == "evening" && due.Hour < 12) due = due.AddHours(12);
             if (due <= now) due = due.AddDays(1);
@@ -47,15 +49,17 @@ public static partial class ReminderText
     public static string Often(Reminder r) => r.Every switch { Every.Day => ", every day", Every.Weekday => ", every weekday", Every.Week => $", every {r.Due:dddd}", _ => "" };
 
     /// <summary>The text and the time, or null when no time was found (the app then asks for one).</summary>
-    public static (string text, DateTime due)? Read(string typed, DateTime now)
+    /// <param name="weekdays">Whether "on friday" counts; not in a reminder that repeats, which has its own day</param>
+    public static (string text, DateTime due)? Read(string typed, DateTime now, bool weekdays = true)
     {
         var m = In().Match(typed);
         if (m.Success)
         {
-            double n = m.Groups[1].Success ? int.Parse(m.Groups[1].Value) : m.Value.Contains("half", StringComparison.OrdinalIgnoreCase) ? .5 : 1;
+            double n = m.Groups[1].Success ? int.Parse(m.Groups[1].Value) : m.Groups["half"].Success ? .5 : 1;
             var unit = char.ToLowerInvariant(m.Groups[2].Value[0]);
-            if (n == 0) return null;
-            return (Rest(typed, m), now + (unit == 'm' ? TimeSpan.FromMinutes(n) : unit == 'h' ? TimeSpan.FromHours(n) : TimeSpan.FromDays(n)));
+            if (m.Groups[3].Success) n += .5;
+            var wait = (unit == 'm' ? TimeSpan.FromMinutes(n) : unit == 'h' ? TimeSpan.FromHours(n) : TimeSpan.FromDays(n)) + TimeSpan.FromMinutes(m.Groups[4].Success ? int.Parse(m.Groups[4].Value) : 0);
+            return wait == TimeSpan.Zero ? null : (Rest(typed, m), now + wait);
         }
         m = At().Match(typed);
         if (m.Success)
@@ -66,18 +70,35 @@ public static partial class ReminderText
             if (min > 59 || h > 23 || half != "" && h is 0 or > 12 && half != "") return null;
             string left = Rest(typed, m);
             if (day == "" && Day().Match(left) is { Success: true } t) { day = t.Value.ToLowerInvariant(); left = Rest(left, t); }
+            var on = day == "" && weekdays ? On(typed, m) : null; int ahead = 0;
+            if (on is not null)
+            {
+                left = Rest(on.Index < m.Index ? typed.Remove(m.Index, m.Length).Remove(on.Index, on.Length) : typed.Remove(on.Index, on.Length).Remove(m.Index, m.Length), Match.Empty);
+                while (!now.AddDays(ahead).DayOfWeek.ToString().StartsWith(on.Groups[2].Value[..3], StringComparison.OrdinalIgnoreCase)) ahead++;
+                if (ahead == 0 && on.Groups[1].Value.Contains("next", StringComparison.OrdinalIgnoreCase)) ahead = 7;
+                if (half == "" && on.Groups[3].Success) { half = on.Groups[3].Value.Equals("morning", StringComparison.OrdinalIgnoreCase) ? "am" : "pm"; if (half == "pm" && h is > 0 and < 12) h += 12; }
+            }
             if (half == "pm" && h < 12) h += 12; else if (half == "am" && h == 12) h = 0;
             else if (half == "" && day == "tonight" && h is > 0 and < 12) h += 12;
             var due = now.Date.AddHours(h).AddMinutes(min);
             if (day == "tomorrow") due = due.AddDays(1);
+            else if (ahead > 0) due = due.AddDays(ahead);
             else if (due <= now && half == "" && h < 12 && due.AddHours(12) > now) due = due.AddHours(12);   // "at 6" in the afternoon is this evening
-            else if (due <= now) due = due.AddDays(1);
+            else if (due <= now) due = due.AddDays(on is null ? 1 : 7);
             return (left, due);
         }
         m = Day().Match(typed);
         if (!m.Success) return null;
         var at = m.Value.Equals("tonight", StringComparison.OrdinalIgnoreCase) ? now.Date.AddHours(20) : now.Date.AddDays(1).AddHours(9);
         return at <= now ? null : (Rest(typed, m), at);
+    }
+
+    /// <summary>The weekday that says when: right next to the time, or anywhere with "on", "next" or "this". In "read friday report at 3pm" it only belongs to the text.</summary>
+    static Match? On(string typed, Match time)
+    {
+        var all = Weekday().Matches(typed).Where(w => w.Groups[1].Length > 0 || w.Groups[2].Value.ToLowerInvariant() is not ("sat" or "sun" or "wed")).ToList();   // "the cat sat at 3pm"
+        bool Beside(int a, int b) => a <= b && typed[a..b].All(c => c is ' ' or ',');
+        return all.Find(w => Beside(w.Index + w.Length, time.Index)) ?? all.Find(w => Beside(time.Index + time.Length, w.Index)) ?? all.Find(w => w.Groups[1].Length > 0 && !w.Groups[1].Value.StartsWith("by", StringComparison.OrdinalIgnoreCase));
     }
 
     static string Rest(string typed, Match m)

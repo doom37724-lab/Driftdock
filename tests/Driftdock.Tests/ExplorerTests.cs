@@ -37,7 +37,7 @@ public class ExplorerTests
         finally { Registry.CurrentUser.DeleteSubKeyTree(name, false); }
     }
 
-    [Fact] public void ColoursChangeOnceAndOnlyForAnotherWallpaper()
+    [Fact] public async Task ColoursChangeOnceAndOnlyForAnotherWallpaper()
     {
         Scheme C(byte r, byte g, byte b, int more = 0) => new(new((byte)(r + more), g, b), new((byte)(r + more), g, b), new(1, 2, 3), new(1, 2, 3), 170);
         Scheme red = C(210, 60, 60), blue = C(60, 80, 220), mix = C(140, 70, 140); var f = new Follower();
@@ -45,6 +45,8 @@ public class ExplorerTests
         Assert.False(f.Offer(red, mix, 2)); Assert.False(f.Offer(red, blue, 2)); Assert.True(f.Offer(red, blue, 2));   // fading over: the halfway colour is skipped
         Assert.False(f.Offer(red, blue, 3)); Assert.False(f.Offer(red, red, 3)); Assert.False(f.Offer(red, blue, 3)); Assert.False(f.Offer(red, blue, 3)); Assert.True(f.Offer(red, blue, 3));   // in between it looked like before: that doesn't count
         Follower.Tell(blue); Assert.Equal(blue, Follower.Told());
+        var open = new FileStream(Path.Combine(Log.Folder, "colours.json"), FileMode.Open, FileAccess.Read, FileShare.Read); var let = Task.Run(async () => { await Task.Delay(20); open.Dispose(); });
+        Follower.Tell(red); await let; Assert.Equal(red, Follower.Told());   // the file window was just reading it
     }
 
     [Fact] public async Task ANewTextFileIsEmpty()
