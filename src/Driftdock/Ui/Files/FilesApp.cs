@@ -36,8 +36,10 @@ sealed record FilesState
     }
     public void Save()
     {
-        try { Directory.CreateDirectory(Store.Folder); File.WriteAllText(FileName + ".new", JsonSerializer.Serialize(this, Json)); File.Move(FileName + ".new", FileName, true); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        // another window that reads it just now is in the way for a moment, and a folder just put in the list would be lost
+        for (int i = 0; i < 5; i++)
+            try { Directory.CreateDirectory(Store.Folder); File.WriteAllText(FileName + ".new", JsonSerializer.Serialize(this, Json)); File.Move(FileName + ".new", FileName, true); return; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { if (i < 4) Thread.Sleep(20); }
     }
 }
 

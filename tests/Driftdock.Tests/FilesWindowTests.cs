@@ -128,6 +128,8 @@ public class FilesWindowTests : IDisposable
         File.WriteAllText(Kept, "{ broken"); Assert.Null(FilesState.TryRead()); Assert.Empty(FilesState.Read().Pins); File.Delete(Kept); Assert.Empty(FilesState.TryRead()!.Pins);
         had.Save(); await Task.WhenAll(Enumerable.Range(0, 6).Select(t => Task.Run(() => { for (int i = 0; i < 8; i++) FilesState.Change(new(), s => s with { Pins = [.. s.Pins, $"{t}-{i}"] }); })));
         var now = FilesState.Read(); Assert.Equal(49, now.Pins.Count); Assert.Equal(49, now.Pins.Distinct().Count()); Assert.Equal(900, now.W);
+        // a window that only looks, because it came to the front, must not make a save get lost
+        had.Save(); bool stop = false; var look = Task.Run(() => { while (!Volatile.Read(ref stop)) { FilesState.TryRead(); Thread.Sleep(1); } }); for (int i = 0; i < 150; i++) FilesState.Change(new(), s => s with { Pins = [.. s.Pins, $"{i}"] }); Volatile.Write(ref stop, true); await look; Assert.Equal(151, FilesState.Read().Pins.Count);
     }
     [Fact] public void AWindowThatClosesKeepsThePins()
     {
