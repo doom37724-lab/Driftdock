@@ -128,3 +128,66 @@ public class TheirStartTests
     public void WhatToDo(bool now, bool before, bool wanted, bool peek, bool justClosed, string what) => Assert.Equal(what, TheirStart.What(now, before, wanted, peek, justClosed).ToString());
     [Fact] public void OtherWindowsAreNotIt() { Assert.False(TheirStart.Is(0)); Assert.False(TheirStart.KeyIsTheirs(Native.GetShellWindow())); }
 }
+
+/// <summary>The menu shows everything, and the owner's browser is found and shown.</summary>
+public class MenuTests
+{
+    static Found App(string name, string id, string? exe = null) => new(name, "App", Search.AppsFolder + id, true) { Exe = exe };
+
+    [Fact] public void TheOwnersBrowserComesFirst()
+    {
+        List<Found> all = [App("Settings", "S!App"), App("Microsoft Edge", "MSEdge", @"C:\Edge\msedge.exe"), App("Opera Air Browser", "Opera.123", @"C:\Opera Air\opera.exe"), App("Notepad", "N!App"), App("Firefox", "Moz!App")];
+        var opera = Search.PickBrowser(all, @"c:\opera air\OPERA.exe", ""); Assert.Equal("Opera Air Browser", opera!.Name);
+        Assert.Equal(["Opera Air Browser", "Settings", "Notepad"], Driftdock.Ui.StartWindow.Starters(all, opera).Select(p => p.Name));
+        Assert.Equal("Firefox", Search.PickBrowser(all, @"C:\WindowsApps\firefox.exe", "Moz!App")!.Name);   // one from the Store only has an id
+        Assert.Equal(["Microsoft Edge", "Settings", "Notepad"], Driftdock.Ui.StartWindow.Starters(all, all[1]).Select(p => p.Name));   // once, not twice
+        Assert.Null(Search.PickBrowser(all, @"C:\Gone\x.exe", "")); Assert.Equal(["Settings", "Microsoft Edge", "Notepad"], Driftdock.Ui.StartWindow.Starters(all, null).Select(p => p.Name));
+    }
+
+    [Theory] [InlineData(200, 90, false, false)] [InlineData(0, 90, false, true)] [InlineData(0, 0, false, false)] [InlineData(200, 150, true, true)] [InlineData(200, 207, true, true)]
+    public void HalfAListNeverReplacesAGoodOne(int had, int got, bool whole, bool take) => Assert.Equal(take, Search.Accept(had, got, whole));
+
+    [Fact] public async Task ThisPcsListIsWholeAndKnowsItsPrograms()
+    {
+        await Search.LoadApps(0); var first = Search.All.Count; Assert.True(first > 20); await Search.LoadApps(0); Assert.True(Search.Settled);
+        var explorer = Search.All.Find(a => a.Target.EndsWith("Microsoft.Windows.Explorer")); if (explorer is not null) Assert.Equal(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), AppWindows.Stable(explorer.Target), true);
+        foreach (var g in Search.All.Where(a => a.Exe is not null).GroupBy(a => a.Exe!.ToLowerInvariant())) Assert.Single(g);
+        if (Search.Browser is { } b) Assert.Equal(b.Name, Driftdock.Ui.StartWindow.Starters(Search.All, b)[0].Name);
+    }
+
+    [Fact] public async Task ThreadsThatEndDontBreakTheList()
+    {
+        await Search.LoadApps(0); int n = Search.All.Count; void Old() { dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")!)!; string _ = shell.NameSpace("shell:AppsFolder").Title; }
+        for (int i = 0; i < 3; i++) { var t = new Thread(Old); t.SetApartmentState(ApartmentState.STA); t.Start(); t.Join(); GC.Collect(); await Search.LoadApps(0); Assert.Equal(n, Search.All.Count); Assert.True(Search.Settled); }
+        dynamic s = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")!)!; int raw = s.NameSpace("shell:AppsFolder").Items().Count; Assert.InRange(n, raw * .5, raw);   // nothing went missing on the way
+        var names = new HashSet<string>(); foreach (dynamic i in s.NameSpace("shell:AppsFolder").Items()) names.Add(Search.AppsFolder + (string)i.Path); Assert.All(Search.All, a => Assert.Contains(a.Target, names));
+        var recent = await Search.Recent(6); Assert.All(recent, f => Assert.True(System.IO.File.Exists(f.Target)));
+    }
+
+    [Fact] public void ToolsWithExtraWordsKeepTheirPlace()
+    {
+        var cmd = System.IO.Path.Combine(Environment.SystemDirectory, "cmd.exe"); Assert.Equal(cmd, Search.Behind("x", cmd, "")); Assert.Null(Search.Behind("x", cmd, "/k tools.bat")); Assert.Equal(cmd, Search.Behind("MSEdge", cmd, "--profile"));
+        Assert.Null(Search.Behind("x", @"C:\no\such.exe", null)); Assert.Null(Search.Behind("x", "https://a.b", null)); Assert.Null(Search.Behind("x", null, null));
+    }
+
+    [Fact] public void APinSurvivesAnUpdate()
+    {
+        var d = System.IO.Directory.CreateTempSubdirectory("driftdock-pin-").FullName; string At(params string[] p) { var f = System.IO.Path.Combine([d, .. p]); System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(f)!); System.IO.File.WriteAllText(f, ""); return f; }
+        try
+        {
+            string starter = At("Discord", "Discord.exe"), old = System.IO.Path.Combine(d, "Discord", "app-1.0.9", "Discord.exe"); Assert.Equal(starter, AppWindows.Stable(old)); Assert.Equal(starter, AppWindows.Stable(At("Discord", "app-1.0.10", "Discord.exe"))); Assert.Equal(starter, AppWindows.Stable(starter));
+            At("Other", "app-1.9.0", "Other.exe"); var newest = At("Other", "app-1.10.0", "Other.exe"); Assert.Equal(newest, AppWindows.Stable(System.IO.Path.Combine(d, "Other", "app-1.2.0", "Other.exe")));   // 10 is more than 9
+            var gone = System.IO.Path.Combine(d, "None", "app-1.0", "None.exe"); Assert.Equal(gone, AppWindows.Stable(gone)); var plain = At("app-store", "Shop.exe"); Assert.Equal(plain, AppWindows.Stable(plain));
+            var helper = At("Steam", "bin", "cef", "cef.win64", "steamwebhelper.exe"); Assert.Equal(helper, AppWindows.Stable(helper)); var steam = At("Steam", "steam.exe"); Assert.Equal(steam, AppWindows.Stable(helper));
+            foreach (var t in new[] { "ms-settings:", @"C:\", "https://twitch.tv", "", Search.AppsFolder + "A_1!App", Search.AppsFolder + "Nobody" }) Assert.Equal(t, AppWindows.Stable(t));
+            var pins = Driftdock.App.Straight([new("Files", @"C:\f.exe"), new("Discord", old), new("Discord", starter)]); Assert.Equal([@"C:\f.exe", starter], pins.Select(p => p.Target)); Assert.Equal(pins, Driftdock.App.Straight(pins));
+        }
+        finally { System.IO.Directory.Delete(d, true); }
+    }
+
+    [Fact] public void AFailedIconIsAskedForAgain()
+    {
+        var f = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "driftdock-icon-" + Guid.NewGuid().ToString("N") + ".txt");
+        try { Assert.Null(Icons.Get(f, 32)); System.IO.File.WriteAllText(f, "x"); Assert.NotNull(Icons.Get(f, 32)); } finally { System.IO.File.Delete(f); }
+    }
+}

@@ -18,7 +18,7 @@ sealed class StartWindow : GlassWindow
     readonly App _app; readonly TextBox _box = new() { Tag = "Search apps and files", Padding = new(40, 11, 12, 11), FontSize = 14.5 };
     readonly StackPanel _body = new(), _home = new(), _recent = new(); string _homeIs = "-", _recentIs = "-"; readonly TranslateTransform _rise = new(); readonly ScrollViewer _scroll; readonly Grid _all; readonly TextBlock _who = Make.Text("", 13);
     readonly DispatcherTimer _wait = new() { Interval = TimeSpan.FromMilliseconds(150) }, _hide = new() { Interval = TimeSpan.FromMilliseconds(130) };
-    List<Found> _found = []; readonly List<Button> _lines = []; int _at, _turn; bool _apps; nint _before; DateTime _closed; double _inset;
+    List<Found> _found = []; List<Found>? _files; List<(Image i, string target)> _icons = []; readonly List<Button> _lines = []; int _at, _turn; bool _apps; nint _before; DateTime _closed, _opened; bool _wasUsed; double _inset;
 
     public bool IsOpen { get; private set; }
     /// <summary>How far the dock sits above the bottom.</summary>
@@ -47,17 +47,22 @@ sealed class StartWindow : GlassWindow
 
     // ---- open and close
     /// <param name="click">From the dock: that click already closed an open menu, and must not open it again</param>
-    public bool JustClosed => DateTime.UtcNow - _closed < TimeSpan.FromMilliseconds(600);
+    bool Used => DateTime.UtcNow - _opened > TimeSpan.FromMilliseconds(800);
+    /// <summary>The Windows key was pressed to close this menu. One that only just came up was pushed away by the one of Windows, and has to come back.</summary>
+    public bool WantsClosed => IsOpen ? Used : _wasUsed && DateTime.UtcNow - _closed < TimeSpan.FromMilliseconds(600);
+    public double Age => (DateTime.UtcNow - _opened).TotalMilliseconds;
+    /// <summary>Opens it, or gives it the keyboard back when it is open already.</summary>
+    public void Ensure() { if (!IsOpen) Open(); else if (!App.Quiet) { Keyboard(true); Activate(); Native.SetForegroundWindow(Handle); _box.Focus(); } }
     public void Toggle(bool click) { if (IsOpen) Close(!click); else if (!click || DateTime.UtcNow - _closed > TimeSpan.FromMilliseconds(350)) Open(); }
     void Open()
     {
-        IsOpen = true; _hide.Stop(); _before = Native.GetForegroundWindow(); Native.GetWindowThreadProcessId(_before, out var pid); if (pid == Environment.ProcessId || TheirStart.Is(_before)) _before = _app.LastFront; _apps = false; _who.Text = _app.Store.Now.VideoMode || App.Test ? "You" : Native.Who();
+        IsOpen = true; _opened = DateTime.UtcNow; _hide.Stop(); _before = Native.GetForegroundWindow(); Native.GetWindowThreadProcessId(_before, out var pid); if (pid == Environment.ProcessId || TheirStart.Is(_before)) _before = _app.LastFront; _apps = false; _who.Text = _app.Store.Now.VideoMode || App.Test ? "You" : Native.Who();
         if (_app.Store.Now.VideoMode) { _recent.Children.Clear(); _recentIs = "-"; }   // not even for a moment
-        var had = Search.All; if (_box.Text.Length > 0) _box.Clear(); Type(); _scroll.ScrollToTop(); Shown = true; OnTop(); _all.UpdateLayout();
+        if (_box.Text.Length > 0) _box.Clear(); Type(); _scroll.ScrollToTop(); Shown = true; OnTop(); _all.UpdateLayout();
         // first everything is in place, then it moves: work during the movement is what makes it stutter
         _all.CacheMode = new BitmapCache(Scale) { SnapsToDevicePixels = true };
         Dispatcher.BeginInvoke(() => { if (!IsOpen) return; Appear(true, Way, 190); Make.Fade(_all, 1, 150); Rise(0, 190); }, DispatcherPriority.Loaded);
-        _ = Fresh(had);
+        _ = Fresh();
         if (App.Quiet) return; Keyboard(true); Activate(); Native.SetForegroundWindow(Handle); _box.Focus();
     }
     void Rise(double to, int ms)
@@ -68,15 +73,19 @@ sealed class StartWindow : GlassWindow
     /// <summary>Gets the first page ready while nobody is waiting, so the menu only has to appear.</summary>
     public void Warm() { if (!IsOpen) { Home(); _ = Recent(); } }
     /// <summary>After the menu has opened: newer files, and apps that were added since.</summary>
-    async Task Fresh(List<Found> had)
+    async Task Fresh() { await Task.Delay(320); if (!IsOpen) return; _ = Search.LoadApps(60); await Recent(); }
+    /// <summary>The list of apps changed. An open menu shows it at once, and keeps the chosen line.</summary>
+    public void NewApps()
     {
-        await Task.Delay(320); if (!IsOpen) return; await Recent(); await Search.LoadApps();
-        if (IsOpen && !had.SequenceEqual(Search.All) && _box.Text.Trim().Length == 0) Type();
+        if (!IsOpen) { Warm(); return; }
+        if (_box.Text.Trim().Length == 0) { Type(); return; }
+        var at = _at < _found.Count ? _found[_at] : null; Results([.. Search.Apps(_box.Text).Take(_files is null ? 99 : 5), .. _files ?? []], _files is not null);
+        if (at is not null && _found.FindIndex(f => f.Target == at.Target && f.Name == at.Name) is var n and >= 0) { _at = n; Mark(); }
     }
     /// <param name="back">Give the keyboard back to the window that had it before</param>
     public void Close(bool back)
     {
-        if (!IsOpen) return; IsOpen = false; _closed = DateTime.UtcNow; _turn++; _wait.Stop(); _all.CacheMode = new BitmapCache(Scale); Make.Fade(_all, 0, 90); Rise(Way, 110); Appear(false, Way, 110); _hide.Start(); Keyboard(false);
+        if (!IsOpen) return; _wasUsed = Used; IsOpen = false; _closed = DateTime.UtcNow; _turn++; _wait.Stop(); _all.CacheMode = new BitmapCache(Scale); Make.Fade(_all, 0, 90); Rise(Way, 110); Appear(false, Way, 110); _hide.Start(); Keyboard(false);
         if (back && !App.Quiet && _before != 0 && Native.IsWindow(_before)) Native.SetForegroundWindow(_before); _app.TidySoon(); _ = Task.Run(Driftdock.Files.Lists.Close);
     }
     void Go(Found f) { if (!IsOpen) return; if (f.Answer is { } a) { Clips.Copy(a); Close(true); return; } Close(false); if (f.Site is { } w) { AppWindows.Start(w.Url); return; } if (!f.IsApp && System.IO.Directory.Exists(f.Target)) _app.OpenFiles(f.Target); else _app.Launch(f.Target); }
@@ -93,13 +102,13 @@ sealed class StartWindow : GlassWindow
     // ---- what is shown
     void Type()
     {
-        if (!IsOpen) return; _turn++; _wait.Stop(); _at = 0;
+        if (!IsOpen) return; _turn++; _wait.Stop(); _at = 0; _files = null;
         if (_box.Text.Trim().Length == 0) { if (_apps) All(); else Home(); return; }
         Results(Search.Apps(_box.Text), false); _wait.Start();
     }
     async void Files()
     {
-        int turn = _turn; var words = _box.Text; var f = _app.Store.Now.VideoMode ? [] : await SearchTab.Find(words); if (turn != _turn) return;
+        int turn = _turn; var words = _box.Text; var f = _app.Store.Now.VideoMode ? [] : await SearchTab.Find(words); if (turn != _turn) return; _files = f;
         Results([.. Search.Apps(words).Take(5), .. f], true);
     }
     void Results(List<Found> items, bool done)
@@ -116,15 +125,17 @@ sealed class StartWindow : GlassWindow
         (to ?? _body).Children.Add(g);
     }
 
-    List<Pin> Pins => _app.Store.Now.StartPins ?? First.Select(n => Search.All.Find(a => a.Name.Equals(n, StringComparison.OrdinalIgnoreCase))).OfType<Found>().Select(a => new Pin(a.Name, a.Target)).ToList();
+    List<Pin> Pins => _app.Store.Now.StartPins ?? Starters(Search.All, Search.Browser);
+    /// <summary>The first ones, with the owner's own browser in front instead of the one of Windows.</summary>
+    internal static List<Pin> Starters(List<Found> all, Found? browser) => (browser is null ? [] : new[] { browser }).Concat(First.Where(n => browser is null || n != "Microsoft Edge").Select(n => all.Find(a => a.Name.Equals(n, StringComparison.OrdinalIgnoreCase))).OfType<Found>()).Select(a => new Pin(a.Name, a.Target)).ToList();
     /// <summary>Built once, and again only when the pinned apps changed.</summary>
     void Home()
     {
-        _lines.Clear(); if (_scroll.Content != _home) _scroll.Content = _home; var pins = Pins.Take(Pinned).ToList(); var now = string.Join("|", pins.Select(p => p.Name + p.Target)); if (now == _homeIs) return; _homeIs = now;
+        _lines.Clear(); if (_scroll.Content != _home) _scroll.Content = _home; var pins = Pins.Take(Pinned).ToList(); var now = string.Join("|", pins.Select(p => p.Name + p.Target)); if (now == _homeIs) { if (_icons.FindAll(x => x.i.Source is null) is { Count: > 0 } empty) Load(empty, -1); return; } _homeIs = now;
         _home.Children.Clear(); Head("Pinned", "All apps", () => { _apps = true; _scroll.ScrollToTop(); Type(); if (!App.Quiet) _box.Focus(); }, _home);
         var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 6 }; _home.Children.Add(grid); var icons = new List<(Image, string)>();
         foreach (var p in pins) grid.Children.Add(Tile(p, icons));
-        if (pins.Count == 0) _home.Children.Add(Make.Text("Right-click an app and choose Pin to Start", 12.5, "Faint")); _home.Children.Add(_recent); Load(icons, -1);
+        if (pins.Count == 0) _home.Children.Add(Make.Text("Right-click an app and choose Pin to Start", 12.5, "Faint")); _home.Children.Add(_recent); _icons = icons; Load(icons, -1);
     }
     async Task Recent()
     {
@@ -156,7 +167,7 @@ sealed class StartWindow : GlassWindow
         Load(icons, _turn);
     }
     /// <summary>One after the other, from the top, and no further once something else is shown.</summary>
-    async void Load(List<(Image i, string target)> all, int turn) { foreach (var (i, t) in all) { if (turn >= 0 && turn != _turn) return; int size = i.Width > 24 ? 64 : 32; i.Source = await Task.Run(() => Icons.Get(t, size)); } }
+    async void Load(List<(Image i, string target)> all, int turn) { foreach (var (i, t) in all) { if (turn >= 0 && turn != _turn) return; int size = i.Width > 24 ? 64 : 32; if (await Task.Run(() => Icons.Get(t, size)) is { } s) i.Source = s; else if (turn < 0) Make.Load(i, t, size); } }
 
     // ---- menus
     void Right(Button b, Found f) => b.MouseRightButtonUp += (_, e) =>
@@ -164,11 +175,16 @@ sealed class StartWindow : GlassWindow
         e.Handled = true; var pins = Pins; bool on = pins.Exists(p => AppWindows.Same(p.Target, f.Target)); var m = new ContextMenu { PlacementTarget = b };
         m.Items.Add(Make.Item("Open", () => Go(f)));
         if (!on && pins.Count >= Pinned) m.Items.Add(new MenuItem { Header = $"Start is full ({Pinned} apps)", IsEnabled = false });
-        else m.Items.Add(Make.Item(on ? "Remove from Start" : "Pin to Start", () => Set(on ? pins.Where(p => !AppWindows.Same(p.Target, f.Target)) : pins.Append(new(f.Name, f.Target)))));
-        if (on && !AppWindows.Same(pins[0].Target, f.Target)) m.Items.Add(Make.Item("Move to front", () => Set(pins.Where(p => !AppWindows.Same(p.Target, f.Target)).Prepend(new(f.Name, f.Target)))));
-        bool dock = _app.Pins.Exists(p => AppWindows.Same(p.Target, f.Target)); m.Items.Add(Make.Item(dock ? "Remove from dock" : "Keep in dock", () => _app.Pin(f.Target, !dock))); m.IsOpen = true;
+        else m.Items.Add(Make.Item(on ? "Remove from Start" : "Pin to Start", () => Set(l => on ? l.Where(p => !AppWindows.Same(p.Target, f.Target)) : l.Append(new(f.Name, f.Target)))));
+        if (on && !AppWindows.Same(pins[0].Target, f.Target)) m.Items.Add(Make.Item("Move to front", () => Set(l => l.Where(p => !AppWindows.Same(p.Target, f.Target)).Prepend(new(f.Name, f.Target)))));
+        bool dock = _app.Docked(f.Target); m.Items.Add(Make.Item(dock ? "Remove from dock" : "Keep in dock", () => _app.Pin(f.Target, !dock))); m.IsOpen = true;
     };
-    void Set(IEnumerable<Pin> pins) { var l = pins.Take(Pinned).ToList(); _app.Store.Set(s => s with { StartPins = l }); Type(); }
+    /// <summary>The first change saves the whole list, so it must be complete by then.</summary>
+    async void Set(Func<List<Pin>, IEnumerable<Pin>> change)
+    {
+        if (_app.Store.Now.StartPins is null && !Search.Settled) await Search.LoadApps(0);
+        var l = change(Pins).Take(Pinned).ToList(); _app.Store.Set(s => s with { StartPins = l }); Type();
+    }
 
     void Power(Button b)
     {

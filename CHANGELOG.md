@@ -20,6 +20,15 @@ Every version on GitHub is listed here, newest first. Downloads are on the [Rele
 ### Fixed
 - **Colours follow a new wallpaper within a few seconds**, also with Wallpaper Engine. Before, it could take a minute. A moving wallpaper no longer makes them wander.
 - The file window always has the same colours as the dock.
+- **The Start menu shows your own browser** first, instead of always Microsoft Edge.
+- **Clicking an app on the dock no longer hides it** when Start, the panel or the settings were in front. It comes forward.
+- **The Start menu stays when it opens together with the one of Windows.** Before, both could disappear again at once. An app that is still starting doesn't push the menu away either.
+- A list of apps that Windows gave only half of, for example right after signing in, is read again instead of being kept. New apps show up within a minute.
+- An icon that Windows couldn't give at first is asked for again, instead of staying empty until the next start.
+- Pins keep working after an app updates itself (Discord), and an app pinned from Start is the same one as its open window (also Steam).
+- "Windows' own Start menu" on the dock really opens that one.
+- The dock's search, quick controls and weather buttons close their page again.
+- Starting an app never makes the dock wait. Task Manager comes back when it was minimized.
 
 ## 0.6.0
 

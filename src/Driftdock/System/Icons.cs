@@ -12,7 +12,7 @@ static class Icons
     [StructLayout(LayoutKind.Sequential)] struct SIZE { public int W, H; }
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHCreateItemFromParsingName(string name, nint bind, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IFactory f);
 
-    static readonly Dictionary<string, BitmapSource?> Seen = new(StringComparer.OrdinalIgnoreCase);
+    static readonly Dictionary<string, BitmapSource> Seen = new(StringComparer.OrdinalIgnoreCase);
 
     /// <param name="target">A file path, or an app id like "shell:AppsFolder\..."</param>
     public static BitmapSource? Get(string target, int size = 64)
@@ -20,6 +20,7 @@ static class Icons
         var key = size + "|" + target;
         lock (Seen) if (Seen.TryGetValue(key, out var old)) return old;
         var made = Make(target, size); if (size > 64) return made;   // big ones are shown one at a time
+        if (made is null) return null;   // not kept: right after signing in Windows can fail once, and then it must be asked again
         lock (Seen) { if (Seen.Count > 300) Seen.Clear(); Seen[key] = made; }
         return made;
     }

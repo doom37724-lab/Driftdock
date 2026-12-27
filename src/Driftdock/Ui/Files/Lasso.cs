@@ -17,6 +17,8 @@ sealed class Lasso
     readonly DispatcherTimer _roll = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(25) };
     Point _from, _at; List<int>? _last;
     public bool On { get; private set; }
+    /// <summary>Whether the button is still down. Only a test answers this itself, because its button isn't a real one.</summary>
+    internal static Func<MouseEventArgs, bool> Held = e => e.LeftButton == MouseButtonState.Pressed;
     public UIElement Box => _box;
 
     /// <param name="on">What the box is drawn over; it lies exactly over the list</param>
@@ -24,7 +26,7 @@ sealed class Lasso
     public Lasso(FrameworkElement on, Func<ScrollViewer?> scroll, Func<(int count, int cols, Size cell)> shape, Action<List<int>> hit)
     {
         (_on, _scroll, _shape, _hit) = (on, scroll, shape, hit); _box.SetResourceReference(Border.BorderBrushProperty, "Accent"); _box.Background = new SolidColorBrush(Color.FromArgb(38, 255, 255, 255));
-        on.PreviewMouseMove += (_, e) => { if (!On) return; e.Handled = true; if (e.LeftButton != MouseButtonState.Pressed) { End(); return; } _at = e.GetPosition(_on); Draw(); };
+        on.PreviewMouseMove += (_, e) => { if (!On) return; e.Handled = true; if (!Held(e)) { End(); return; } _at = e.GetPosition(_on); Draw(); };
         on.PreviewMouseLeftButtonUp += (_, e) => { if (On) { e.Handled = true; End(); } }; on.LostMouseCapture += (_, _) => { if (On && !_on.IsMouseCaptured) End(); };
         _roll.Tick += (_, _) =>
         {

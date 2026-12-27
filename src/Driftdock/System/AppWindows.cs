@@ -35,6 +35,21 @@ static class AppWindows
         return found;
     }
 
+    /// <summary>
+    /// One spelling for one app, so a pin and its open window find each other: the program instead of its place in Windows' app list,
+    /// the starter instead of a folder that gets a new name with every update (Discord), and Steam itself instead of its helper.
+    /// </summary>
+    public static string Stable(string target)
+    {
+        if (target.StartsWith(Search.AppsFolder, StringComparison.OrdinalIgnoreCase)) return target.Contains('!') ? target : Search.ExeOf(target) is { } exe ? Stable(exe) : target;
+        if (target.EndsWith(@"\steamwebhelper.exe", StringComparison.OrdinalIgnoreCase) && target.IndexOf(@"\bin\cef\", StringComparison.OrdinalIgnoreCase) is var cut and > 0 && File.Exists(target[..cut] + @"\steam.exe")) return target[..cut] + @"\steam.exe";
+        if (Path.GetDirectoryName(target) is not { } folder || !IsVersion(Path.GetFileName(folder), out _) || Path.GetDirectoryName(folder) is not { } home) return target;
+        var name = Path.GetFileName(target); var starter = Path.Combine(home, name); if (File.Exists(starter)) return starter; if (File.Exists(target)) return target;
+        try { return Directory.EnumerateDirectories(home, "app-*").Select(d => (d, ok: IsVersion(Path.GetFileName(d), out var v), v)).Where(x => x.ok && File.Exists(Path.Combine(x.d, name))).OrderByDescending(x => x.v).Select(x => Path.Combine(x.d, name)).FirstOrDefault() ?? target; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return target; }
+        static bool IsVersion(string f, out Version? v) { v = null; return f.StartsWith("app-", StringComparison.OrdinalIgnoreCase) && Version.TryParse(f[4..], out v); }
+    }
+
     public static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     static bool Counts(nint h)
@@ -60,7 +75,7 @@ static class AppWindows
                 else { s = new StringBuilder(1024); n = 1024; if (Native.QueryFullProcessImageNameW(p, 0, s, ref n)) target = s.ToString(); }
             }
             finally { Native.CloseHandle(p); }
-        return ByProcess[pid] = target;
+        return ByProcess[pid] = target is null ? null : Stable(target);
     }
 
     static string? WindowId(nint h)
@@ -84,20 +99,22 @@ static class AppWindows
 
     public static void Show(nint h)
     {
-        if (Native.IsIconic(h)) Native.ShowWindowAsync(h, 9);
+        // Windows doesn't let us touch a window of an administrator's program. Task Manager shows its own again when it is started once more.
+        if (Native.IsIconic(h) && !Native.ShowWindowAsync(h, 9)) { if (NameOf(h) == "taskmgr") Start("taskmgr.exe"); else SwitchToThisWindow(h, true); return; }
         var top = Native.GetLastActivePopup(h);
         Native.SetForegroundWindow(top != 0 && Native.IsWindowVisible(top) ? top : h);
     }
     /// <summary>Minimizes it and gives the keyboard to the next window, as the Windows taskbar does.</summary>
     public static void Minimize(nint h)
     {
-        Native.ShowWindowAsync(h, 6); nint next = 0;
+        if (!Native.ShowWindowAsync(h, 6)) return; nint next = 0;
         Native.EnumWindows((o, _) => { if (o == h || Native.IsIconic(o) || !Counts(o)) return true; Native.GetWindowThreadProcessId(o, out var pid); if (pid == Environment.ProcessId) return true; next = o; return false; }, 0);
         if (next != 0) Native.SetForegroundWindow(next);
     }
     /// <summary>Like clicking the X: the app can still ask about unsaved work.</summary>
     public static void Close(nint h) => Native.PostMessageW(h, 0x0112, 0xF060, 0);
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern void SwitchToThisWindow(nint h, bool alt);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool EnumChildWindows(nint h, Native.EnumProc p, nint l);
     /// <summary>The program behind a window. Store apps live in a frame of Windows': then it's the app inside that frame.</summary>
     internal static int Owner(nint h)
@@ -138,6 +155,11 @@ static class AppWindows
     public static void Start(string target)
     {
         Native.AllowSetForegroundWindow(-1);   // the new app may put itself in front, over a full-screen game too
+        // on a thread of its own: Windows can take seconds to answer, or as long as its question for permission stays open
+        var t = new Thread(() => Run(target)) { IsBackground = true }; t.SetApartmentState(ApartmentState.STA); t.Start();
+    }
+    static void Run(string target)
+    {
         try
         {
             var i = target.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)

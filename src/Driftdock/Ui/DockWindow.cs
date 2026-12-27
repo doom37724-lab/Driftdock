@@ -25,17 +25,17 @@ sealed class DockWindow : GlassWindow
         s.MouseRightButtonUp += (_, e) =>
         {
             e.Handled = true; var m = new ContextMenu { PlacementTarget = s, Placement = System.Windows.Controls.Primitives.PlacementMode.Top, VerticalOffset = -8 };
-            m.Items.Add(Make.Item("Windows' own Start menu", () => Native.Press(0x5B))); m.Items.Add(Make.Item("Power user menu (Windows key + X)", () => Native.Press(0x5B, 0x58))); m.Items.Add(Make.Item(app.Store.Now.Graphics ? "Turn graphics off" : "Turn graphics on", () => app.Store.Set(x => x with { Graphics = !x.Graphics }))); m.Items.Add(Make.Item("Driftdock settings", app.OpenSettings));
+            m.Items.Add(Make.Item("Windows' own Start menu", app.OpenTheirStart)); m.Items.Add(Make.Item("Power user menu (Windows key + X)", () => Native.Press(0x5B, 0x58))); m.Items.Add(Make.Item(app.Store.Now.Graphics ? "Turn graphics off" : "Turn graphics on", () => app.Store.Set(x => x with { Graphics = !x.Graphics }))); m.Items.Add(Make.Item("Driftdock settings", app.OpenSettings));
             Native.SetForegroundWindow(Handle); m.IsOpen = true;
         };
         _bar.Children.Add(s);
-        _bar.Children.Add(Tool("\uE721", "Search", () => app.Pill.Open(1), 17)); _bar.Children.Add(_apps); _bar.Children.Add(Line());
+        _bar.Children.Add(Tool("\uE721", "Search", () => app.Pill.FromDock(1), 17)); _bar.Children.Add(_apps); _bar.Children.Add(Line());
         _bar.Children.Add(Tool("\uE70E", "Small app icons (shows the Windows taskbar for a moment)", app.PeekTaskbar, 11, 28));
         var links = new StackPanel { Orientation = Orientation.Horizontal }; _blue.Margin = new(0, 0, 8, 0); links.Children.Add(_blue); links.Children.Add(_net);
-        var link = Make.Button(links, "Bluetooth, Wi-Fi and sound", () => app.Pill.Open(PillWindow.QuickTab)); link.Height = 40; link.Padding = new(9, 8, 9, 8); _bar.Children.Add(link);
+        var link = Make.Button(links, "Bluetooth, Wi-Fi and sound", () => app.Pill.FromDock(PillWindow.QuickTab)); link.Height = 40; link.Padding = new(9, 8, 9, 8); _bar.Children.Add(link);
         var mic = Make.Button(_mic, "Microphone on or off", app.ToggleMic); mic.Width = 34; mic.Height = 40; _bar.Children.Add(mic);
         var sky = new StackPanel { Orientation = Orientation.Horizontal }; _degrees.Margin = new(6, 0, 0, 0); sky.Children.Add(_sky); sky.Children.Add(_degrees);
-        _skyB = Make.Button(sky, "Weather", () => app.Pill.Open(PillWindow.WeatherTab)); _skyB.Height = 40; _skyB.Padding = new(8, 6, 8, 6); _skyB.Visibility = Visibility.Collapsed; _bar.Children.Add(_skyB);
+        _skyB = Make.Button(sky, "Weather", () => app.Pill.FromDock(PillWindow.WeatherTab)); _skyB.Height = 40; _skyB.Padding = new(8, 6, 8, 6); _skyB.Visibility = Visibility.Collapsed; _bar.Children.Add(_skyB);
         _battery.Margin = new(4, 0, 8, 0); _bar.Children.Add(_battery);
         var clock = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; _time.HorizontalAlignment = _date.HorizontalAlignment = HorizontalAlignment.Right; clock.Children.Add(_time); clock.Children.Add(_date);
         var c = Make.Button(clock, "Calendar and notifications", () => Native.Press(0x5B, 0x4E), false); c.Padding = new(9, 4, 9, 4); c.Margin = new(0, 0, 6, 0); _bar.Children.Add(c);
@@ -142,16 +142,15 @@ sealed class DockWindow : GlassWindow
         b.MouseEnter += (_, _) => Grow(1.14); b.MouseLeave += (_, _) => Grow(1);
         b.MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Middle) _app.Launch(it.Target); };
         b.MouseRightButtonUp += (_, e) => { e.Handled = true; Menu(it, false); };
-        Load(pic, target); return it;
+        Make.Load(pic, target, 64); return it;
     }
-    static async void Load(Image i, string target) { i.Source = await Task.Run(() => Icons.Get(target, 64)); }
 
     void Click(Item it)
     {
         var front = _app.LastFront;   // the window that was in front before this click
         if (it.Windows.Count == 0) _app.Launch(it.Target);
         else if (it.Windows.Count > 1) Menu(it, true);
-        else if (it.Windows[0] == front && !Native.IsIconic(front)) AppWindows.Minimize(front);
+        else if (it.Windows[0] == front && !_app.OwnInFront && !Native.IsIconic(front)) AppWindows.Minimize(front);
         else AppWindows.Show(it.Windows[0]);
     }
     void Menu(Item it, bool onlyWindows)

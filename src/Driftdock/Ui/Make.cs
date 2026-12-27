@@ -54,6 +54,12 @@ static class Make
     }
     public static Image Image(BitmapSource? s, double size) { var i = new Image { Source = s, Width = size, Height = size, Stretch = Stretch.Uniform }; RenderOptions.SetBitmapScalingMode(i, BitmapScalingMode.HighQuality); return i; }
 
+    /// <summary>Puts an app's icon in its place. When Windows has none yet, it is asked again a few times.</summary>
+    public static async void Load(Image i, string target, int size)
+    {
+        foreach (var wait in new[] { 0, 2, 10, 30 }) { if (wait > 0) await System.Threading.Tasks.Task.Delay(wait * 1000); if (await System.Threading.Tasks.Task.Run(() => Icons.Get(target, size)) is { } s) { i.Source = s; return; } }
+    }
+
     public static void Fade(UIElement e, double to, int ms, int wait = 0) =>
         e.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(ms)) { BeginTime = TimeSpan.FromMilliseconds(wait) });
 

@@ -67,14 +67,14 @@ sealed class App : Application
         Resources = new ResourceDictionary { Source = new("pack://application:,,,/Driftdock;component/Ui/Styles.xaml") };
         Clips.On = Store.Now.ClipboardOn && !Quiet; Drag.Everywhere(); _stage = new(this); _graphics = Store.Now.Graphics; GlassWindow.Plain = !_graphics; Media.Changed += () => _stage.Look(_front);
         Pill = new(this); Pill.SourceInitialized += (_, _) => { _hwnd = new WindowInteropHelper(Pill).Handle; HwndSource.FromHwnd(_hwnd).AddHook(Message); Native.AddClipboardFormatListener(_hwnd); };
-        Pill.Show(); _taskbarMade = Native.RegisterWindowMessageW("TaskbarCreated");
+        Pill.Activated += (_, _) => OwnInFront = true; Pill.Show(); _taskbarMade = Native.RegisterWindowMessageW("TaskbarCreated");
         if (!Quiet && !Test) Native.RegisterHotKey(_hwnd, 2, 0x4000, WinKey.Signal);   // this signal also lets the menu take the keyboard
         _knocks = !Quiet && !Test && Native.RegisterHotKey(_hwnd, 3, 0x4000, WinKey.Knock); _remote = new(Remote_); _remote.Start();
         if (!Quiet) SetHotkey(Store.Now.HotkeyMods, Store.Now.HotkeyKey);
         if (Demo) { Media.Pretend(); foreach (var t in new[] { "https://github.com/doom37724-lab/Driftdock", "Pick up bread, milk and a birthday card", "#F05C62" }) Clips.Add(new(t, null, null, DateTime.Now)); }
         Links.Changed += () => Dispatcher.BeginInvoke(() => _dock?.Minute());
         Weather.Changed += () => _dock?.Sky(); PinFiles(); Apply(); Store.Changed += Apply; Links.Start(); if (!Demo) Media.Start(); Colours();
-        _ = Search.LoadApps().ContinueWith(_ => Dispatcher.BeginInvoke(Soon));   // gives the dock its app names
+        Search.Changed += () => Dispatcher.BeginInvoke(NewApps); _ = Search.LoadApps().ContinueWith(_ => Dispatcher.BeginInvoke(Soon));   // gives the dock its app names
         _onEvent = (_, ev, h, obj, child, _, _) =>
         {
             if (obj != 0 || child != 0) return;
@@ -121,14 +121,35 @@ sealed class App : Application
     }
 
     StartWindow? _start;
-    void MakeStart() { if (_start is not null) return; _start = new(this, _dock?.Lift ?? 0); _start.Show(); _start.Colours(_scheme); _start.Shown = false; _start.Warm(); }
+    void MakeStart() { if (_start is not null) return; _start = new(this, _dock?.Lift ?? 0); _start.Activated += (_, _) => OwnInFront = true; _start.Show(); _start.Colours(_scheme); _start.Shown = false; _start.Warm(); }
     /// <summary>Opens or closes the Start menu: Driftdock's own, or the one of Windows when that is chosen in Settings.</summary>
     public void ToggleStart(bool click)
     {
         if (!Store.Now.OwnStart) { Native.Press(0x5B); return; }
         if (_front == Front.FullScreen && _start is not { IsOpen: true }) return;
-        MakeStart(); _start!.Inset = _dock?.Lift ?? 0; _start.Toggle(click);
+        if (!click && _start is { IsOpen: true } && DateTime.UtcNow - _swapped < TimeSpan.FromMilliseconds(500)) return;   // the same press that just brought it back
+        MakeStart(); _start!.Inset = _dock?.Lift ?? 0; _start.Toggle(click); if (_start.IsOpen) _launch = null;   // whatever is still starting must not push the menu away
     }
+    void EnsureStart() { if (_front == Front.FullScreen) return; _swapped = DateTime.UtcNow; MakeStart(); _start!.Inset = _dock?.Lift ?? 0; _start.Ensure(); _launch = null; }
+    DateTime _swapped, _asked; bool _askSeen;
+    /// <summary>The Start menu of Windows, because the owner asked for it: then it isn't replaced.</summary>
+    public void OpenTheirStart() { _asked = DateTime.UtcNow.AddSeconds(3); _askSeen = false; Native.Press(0x5B); }
+    bool Asked(nint front)
+    {
+        if (_asked == default) return false;
+        if (TheirStart.KeyIsTheirs(front)) _askSeen = true; else if (_askSeen || DateTime.UtcNow > _asked) _asked = default;   // typing there moves on to Windows' search, which still counts
+        return _asked != default;
+    }
+
+    /// <summary>One of our own windows with buttons and text is in front. The dock doesn't count: it only passes clicks on.</summary>
+    public bool OwnInFront { get; private set; }
+    void NewApps() { FixPins(); Soon(); _start?.NewApps(); }
+    /// <summary>Pins from before an app was updated, or from Windows' app list, get the spelling its open windows have.</summary>
+    void FixPins()
+    {
+        if (Store.Now.Pins is not { } old) return; var l = Straight(old); if (!l.SequenceEqual(old)) Store.Set(s => s.Pins is { } p ? s with { Pins = Straight(p) } : s);
+    }
+    internal static List<Pin> Straight(List<Pin> pins) => pins.Select(p => AppWindows.Stable(p.Target) is var t && t == p.Target ? p : p with { Target = t }).DistinctBy(p => p.Target, StringComparer.OrdinalIgnoreCase).ToList();
 
     /// <summary>Puts the settings to work.</summary>
     void Apply()
@@ -166,20 +187,21 @@ sealed class App : Application
 
     /// <summary>The last window in front that isn't one of ours.</summary>
     public nint LastFront { get; private set; }
-    (DateTime until, nint front, HashSet<nint> had)? _launch;
+    (DateTime until, nint front, HashSet<nint> had, string target)? _launch;
     /// <summary>Opens something and makes sure its window ends up on top, over a full-screen game too, unless you went elsewhere meanwhile.</summary>
     public void Launch(string target)
     {
-        _launch = (DateTime.UtcNow.AddSeconds(12), LastFront, AppWindows.Read().SelectMany(a => a.Windows).ToHashSet());
+        _launch = (DateTime.UtcNow.AddSeconds(12), LastFront, AppWindows.Read().SelectMany(a => a.Windows).ToHashSet(), AppWindows.Stable(target));
         AppWindows.Start(target); Soon();
     }
     void FollowThrough(List<OpenApp> open)
     {
-        if (_launch is not var (until, front, had)) return;
-        if (DateTime.UtcNow > until) { _launch = null; return; }
-        var w = open.SelectMany(a => a.Windows).FirstOrDefault(h => !had.Contains(h)); if (w == 0) return;
-        _launch = null; var now = Native.GetForegroundWindow(); Native.GetWindowThreadProcessId(now, out var pid);
-        if (now == 0 || now == front || pid == Environment.ProcessId) AppWindows.Show(w);
+        if (_launch is not var (until, front, had, target)) return;
+        var now = Native.GetForegroundWindow(); Native.GetWindowThreadProcessId(now, out var pid); bool ours = pid == Environment.ProcessId;
+        if (DateTime.UtcNow > until || _start is { IsOpen: true } || Pill.IsOpen || !ours && now != front && had.Contains(now)) { _launch = null; return; }   // too late, or the owner went elsewhere
+        nint New(IEnumerable<OpenApp> from) => from.SelectMany(a => a.Windows).FirstOrDefault(h => !had.Contains(h));
+        var w = New(open.Where(a => AppWindows.Same(a.Target, target))); if (w == 0 && (ours || now == 0)) w = New(open); if (w == 0) return;   // a launcher can open a program with another name
+        _launch = null; if (now == 0 || now == front || ours) AppWindows.Show(w);
     }
 
     readonly DispatcherTimer _tidy = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(8) };
@@ -196,23 +218,23 @@ sealed class App : Application
         finally { _reading = false; }
     }
 
-    bool _theirs, _swapSaid;
+    bool _theirs; int _swapSaid;
     /// <summary>Puts Driftdock's Start in the place of the one of Windows, which closes by itself as soon as it loses the keyboard.</summary>
     void Swap(TheirStart.Do act, Front was)
     {
         if (!TheirStart.Is(Native.GetForegroundWindow())) return;
-        if (!_swapSaid) { _swapSaid = true; Log.Write($"Windows' own Start came up and was replaced (before that: {was})", null); }
-        WithKeyboard(() => { if (act == TheirStart.Do.GoBack && LastFront != 0 && Native.IsWindow(LastFront)) { _start?.Close(false); Native.SetForegroundWindow(LastFront); } else ToggleStart(false); });
+        if (_swapSaid++ < 5) Log.Write($"Windows' own Start came up and was {(act == TheirStart.Do.GoBack ? "closed" : "replaced")} (before that: {was}; ours {(_start is null ? "not made yet" : $"{(_start.IsOpen ? "open" : "closed")}, last opened {Math.Min(_start.Age, 999999):0} ms ago")})", null);
+        WithKeyboard(() => { if (act == TheirStart.Do.GoBack && LastFront != 0 && Native.IsWindow(LastFront)) { _start?.Close(false); Native.SetForegroundWindow(LastFront); } else EnsureStart(); });
     }
     /// <summary>Looks at what is in front and gets out of its way.</summary>
     public void Look()
     {
         if (Pill is null) return;
-        var front = FullScreen.Window(); Native.GetWindowThreadProcessId(front, out var owner); bool theirs = !Quiet && !Test && TheirStart.Is(front); if (front != 0 && owner != Environment.ProcessId && !theirs) LastFront = front;
+        var front = FullScreen.Window(); Native.GetWindowThreadProcessId(front, out var owner); bool theirs = !Quiet && !Test && TheirStart.Is(front); if (front != 0 && owner != Environment.ProcessId && !theirs) { LastFront = front; OwnInFront = false; }
         var was = _front; var f = _front = FullScreen.Read(); bool show = f != Front.FullScreen;
         if (!show) { if (Pill.IsOpen) Pill.CloseUp(false); _start?.Close(false); }
         if (!Quiet && !Test) WinKey.On = show && !TheirStart.KeyIsTheirs(front) && Store.Now is { OwnStart: true, DockOn: true };
-        var act = TheirStart.What(theirs, _theirs, _knocks && Store.Now is { OwnStart: true, DockOn: true }, _peek, _start is { IsOpen: true } or { JustClosed: true }); _theirs = theirs; if (act != TheirStart.Do.Nothing) Dispatcher.BeginInvoke(() => Swap(act, was));
+        var act = TheirStart.What(theirs, _theirs, _knocks && Store.Now is { OwnStart: true, DockOn: true }, _peek || Asked(front), _start is { WantsClosed: true }); _theirs = theirs; if (act != TheirStart.Do.Nothing) Dispatcher.BeginInvoke(() => Swap(act, was));
         bool back = show && !Pill.Shown;
         Pill.Shown = show; Pill.Tuck(f == Front.Maximized && Store.Now.TuckOverMaximized);
         if (_dock is not null) { _dock.Shown = show && !_peek; _dock.Tuck(f == Front.Maximized && Store.Now.DockTuck); }
@@ -254,7 +276,8 @@ sealed class App : Application
             Native.GetCursorPos(out var p);   // stay while the mouse is down there or one of its menus is open
             if (p.Y < Native.GetSystemMetrics(1) - 420 || Native.Class(Native.GetForegroundWindow()) is not ("Shell_TrayWnd" or "TopLevelWindowForOverflowXamlIsland" or "XamlExplorerHostIslandWindow") && p.Y < Native.GetSystemMetrics(1) - 60) _peek = false;
         }
-        Look(); Pill.Dance(); if (_front != Front.FullScreen) WeatherSoon(); if (++_seconds % 3 == 0) KeepList(); if (_seconds is 6 or 20 && Store.Now is { OwnStart: true, DockOn: true }) { MakeStart(); _start!.Warm(); }   // ready before it is first needed
+        Look(); Pill.Dance(); if (_front != Front.FullScreen) WeatherSoon(); if (++_seconds % 3 == 0) KeepList(); if (_seconds is 20 or 60) _ = Search.LoadApps(0);   // right after signing in, Windows' list can still be short
+        if (_seconds is 6 or 20 && Store.Now is { OwnStart: true, DockOn: true }) { MakeStart(); _start!.Warm(); }   // ready before it is first needed
         var n = DateTime.Now;
         if (n.Minute != _minute) { _minute = n.Minute; Pill.Words(); _dock?.Minute(); DailyCheck(); }
         if (Pill.Shown && Store.Now.Colours == Driftdock.Sys.Look.Wallpaper) { var m = Wallpaper.Mark(); if (m != _mark) { bool first = _mark == 0; _mark = m; if (!first) Follow(true); } else if (DateTime.UtcNow - _coloursAt > TimeSpan.FromSeconds(20)) Follow(false); }
@@ -304,7 +327,7 @@ sealed class App : Application
     /// <summary>Opens the file window, at a folder or with a file chosen.</summary>
     public void OpenFiles(string path)
     {
-        Pill.CloseUp(false); _launch = (DateTime.UtcNow.AddSeconds(12), LastFront, AppWindows.Read().SelectMany(a => a.Windows).ToHashSet());
+        Pill.CloseUp(false); _launch = (DateTime.UtcNow.AddSeconds(12), LastFront, AppWindows.Read().SelectMany(a => a.Windows).ToHashSet(), FilesExe);
         var i = new ProcessStartInfo(FilesExe) { UseShellExecute = false }; if (path.Length > 0) i.ArgumentList.Add(path);
         try { if (!Quiet) Native.AllowSetForegroundWindow(-1); Process.Start(i)?.Dispose(); } catch (System.ComponentModel.Win32Exception ex) { Log.Write("The file window did not start", ex); }
         Soon();
@@ -350,7 +373,8 @@ sealed class App : Application
     public void RemoveReminder(Guid id) => Store.Set(s => s with { Reminders = s.Reminders.Where(r => r.Id != id).ToList() });
 
     public List<Pin> Pins { get { if (Store.Now.Pins is null) Store.Set(s => s with { Pins = FirstPins.Read() }); return Store.Now.Pins!; } }
-    public void Pin(string target, bool on) { var p = Pins.Where(x => !AppWindows.Same(x.Target, target)).ToList(); if (on) p.Add(new(AppWindows.Name(target), target)); Store.Set(s => s with { Pins = p }); Soon(); }
+    public bool Docked(string target) { var t = AppWindows.Stable(target); return Pins.Exists(p => AppWindows.Same(AppWindows.Stable(p.Target), t)); }
+    public void Pin(string target, bool on) { target = AppWindows.Stable(target); var p = Pins.Where(x => !AppWindows.Same(AppWindows.Stable(x.Target), target)).ToList(); if (on) p.Add(new(AppWindows.Name(target), target)); Store.Set(s => s with { Pins = p }); Soon(); }
 
     /// <summary>False when another program already uses that shortcut; the old one then stays.</summary>
     public bool SetHotkey(int mods, int key)
@@ -372,7 +396,7 @@ sealed class App : Application
         }
     }
 
-    public void OpenSettings() { if (_settings is null) { _settings = new(this); _settings.Closed += (_, _) => _settings = null; _settings.ShowActivated = !Quiet; _settings.Show(); } if (!Quiet) _settings.Activate(); }
+    public void OpenSettings() { if (_settings is null) { _settings = new(this); _settings.Closed += (_, _) => _settings = null; _settings.Activated += (_, _) => OwnInFront = true; _settings.ShowActivated = !Quiet; _settings.Show(); } if (!Quiet) _settings.Activate(); }
     public async Task<(UpdateAnswer, Release?)> CheckForUpdate() { var r = await Updates.Ask(Updates.Mine); NewVersion = r.Item2; Store.Set(s => s with { LastUpdateCheck = DateTime.UtcNow }); return r; }
     async void DailyCheck()
     {
