@@ -70,8 +70,8 @@ public sealed class FilesApp : Application
         _win.Activated += (_, _) => { if (DateTime.UtcNow - _at > TimeSpan.FromSeconds(50)) Colours(); };
         try
         {
-            Directory.CreateDirectory(Store.Folder); _eye = new(Store.Folder, "settings.json");
-            _eye.Renamed += (_, _) => Dispatcher.BeginInvoke(Colours); _eye.Changed += (_, _) => Dispatcher.BeginInvoke(Colours); _eye.EnableRaisingEvents = true;
+            Directory.CreateDirectory(Store.Folder); _eye = new(Store.Folder, "*.json");
+            void Ring(string? n) { if (n is "settings.json" or "colours.json") Dispatcher.BeginInvoke(Colours); } _eye.Renamed += (_, e) => Ring(e.Name); _eye.Changed += (_, e) => Ring(e.Name); _eye.EnableRaisingEvents = true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         var tick = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(1) }; tick.Tick += (_, _) => { if (_win.IsActive) Colours(); }; tick.Start();
@@ -80,7 +80,7 @@ public sealed class FilesApp : Application
     async void Colours()
     {
         if (_busy) return; _busy = true; _at = DateTime.UtcNow;
-        try { var got = await Task.Run(() => Wallpaper.Read(new Store().Now)); if (got != _scheme) { _scheme = got; Make.Colours(got); _win!.Colours(got); } }
+        try { var got = await Task.Run(() => App.Running && Follower.Told() is { } dock ? dock : Wallpaper.Read(new Store().Now)); if (got != _scheme) { _scheme = got; Make.Colours(got); _win!.Colours(got); } }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.ExternalException) { Log.Write("Could not read the wallpaper colours", ex); }
         finally { _busy = false; }
     }

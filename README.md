@@ -34,7 +34,7 @@ Driftdock has its own Start menu, in the same glass: search, your pinned apps, r
 ![The Start menu](docs/screenshots/start.png)
 
 ## Files
-A file window of its own, next to File Explorer (which stays your default):
+A file window of its own, next to File Explorer. A switch in Settings makes folders and Windows key + E open here instead:
 - **Instant search** over the drives inside your PC.
 - **Folder sizes**, biggest first, so you see what fills your disk.
 - **Two folders side by side**, tabs, and dragging between them.

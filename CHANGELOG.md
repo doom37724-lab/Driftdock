@@ -17,6 +17,10 @@ Every version on GitHub is listed here, newest first. Downloads are on the [Rele
 - A file that isn't chosen yet is dragged by its name or icon, as in File Explorer. The empty part of its line now starts a box.
 - A second file window opens a little lower than the first.
 
+### Fixed
+- **Colours follow a new wallpaper within a few seconds**, also with Wallpaper Engine. Before, it could take a minute. A moving wallpaper no longer makes them wander.
+- The file window always has the same colours as the dock.
+
 ## 0.6.0
 
 ### Added

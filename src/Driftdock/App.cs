@@ -19,6 +19,8 @@ sealed class App : Application
     public static readonly bool Test = Environment.GetEnvironmentVariable("DRIFTDOCK_DATA") is { Length: > 0 };
     /// <summary>For pictures: a made-up song and made-up clips, and only the pinned apps.</summary>
     static readonly bool Demo = Quiet && Environment.GetEnvironmentVariable("DRIFTDOCK_DEMO") == "1";
+    /// <summary>Whether the dock itself is open, asked by the file window.</summary>
+    internal static bool Running { get { if (!Mutex.TryOpenExisting(@"Local\" + Tag, out var m)) return false; m.Dispose(); return true; } }
     static string Tag => Test ? "Driftdock.Test" : "Driftdock.SingleInstance";
 
     public Store Store { get; } = new(); public Clips Clips { get; } = new(); public Media Media { get; } public Updates Updates { get; } = new(); public Links Links { get; } = new(); public Weather Weather { get; } = new(null, Test);
@@ -101,7 +103,7 @@ sealed class App : Application
         }
     }
 
-    void Preference(object s, UserPreferenceChangedEventArgs e) { if (e.Category is UserPreferenceCategory.Desktop or UserPreferenceCategory.General or UserPreferenceCategory.Color) Dispatcher.BeginInvoke(() => { if (DateTime.UtcNow - _coloursAt > TimeSpan.FromSeconds(3)) Colours(); }); }
+    void Preference(object s, UserPreferenceChangedEventArgs e) { if (e.Category is UserPreferenceCategory.Desktop or UserPreferenceCategory.General or UserPreferenceCategory.Color) Dispatcher.BeginInvoke(() => { if (DateTime.UtcNow - _coloursAt > TimeSpan.FromSeconds(3)) { if (Store.Now.Colours == Driftdock.Sys.Look.Wallpaper) Follow(true); else Colours(); } }); }
 
     static EventWaitHandle? _leaving; int _back; string _why = "it closed itself";
     /// <summary>Closes Driftdock on purpose. The guard then leaves it closed.</summary>
@@ -254,8 +256,8 @@ sealed class App : Application
         }
         Look(); Pill.Dance(); if (_front != Front.FullScreen) WeatherSoon(); if (++_seconds % 3 == 0) KeepList(); if (_seconds is 6 or 20 && Store.Now is { OwnStart: true, DockOn: true }) { MakeStart(); _start!.Warm(); }   // ready before it is first needed
         var n = DateTime.Now;
-        // the colours are read again every minute: live wallpapers change without telling anyone
-        if (n.Minute != _minute) { _minute = n.Minute; Pill.Words(); _dock?.Minute(); if (Pill.Shown && DateTime.UtcNow - _coloursAt > TimeSpan.FromSeconds(50)) Colours(); DailyCheck(); }
+        if (n.Minute != _minute) { _minute = n.Minute; Pill.Words(); _dock?.Minute(); DailyCheck(); }
+        if (Pill.Shown && Store.Now.Colours == Driftdock.Sys.Look.Wallpaper) { var m = Wallpaper.Mark(); if (m != _mark) { bool first = _mark == 0; _mark = m; if (!first) Follow(true); } else if (DateTime.UtcNow - _coloursAt > TimeSpan.FromSeconds(20)) Follow(false); }
         if (Store.Now.Reminders.Count > 0 && Store.Now.Reminders.Where(r => r.Due <= n).MinBy(r => r.Due) is { } due) Pill.Say(due);
     }
 
@@ -312,9 +314,23 @@ sealed class App : Application
     {
         _coloursAt = DateTime.UtcNow; var s = Store.Now; var asked = _coloursUsed = (s.Colours, s.ColourLeft, s.ColourRight);
         Scheme got; try { got = await Task.Run(() => Wallpaper.Read(s)); } catch (Exception ex) when (ex is ExternalException) { Log.Write("Could not read the wallpaper colours", ex); return; }
-        if (asked != _coloursUsed || got == _scheme) return;   // changed again meanwhile, or nothing new
-        _scheme = got;
-        _stage.Colours(_scheme); Make.Colours(_scheme); Pill.Colours(_scheme); _dock?.Colours(_scheme); _start?.Colours(_scheme);
+        if (asked != _coloursUsed) return; if (got == _scheme) { Follower.Tell(got); return; }   // changed again meanwhile, or nothing new
+        Wear(got);
+    }
+    void Wear(Scheme got) { _scheme = got; Follower.Tell(got); _stage.Colours(_scheme); Make.Colours(_scheme); Pill.Colours(_scheme); _dock?.Colours(_scheme); _start?.Colours(_scheme); }
+
+    long _mark; int _follow; readonly Follower _follower = new();
+    /// <summary>Looks a few times in a row and changes the colours as soon as the looks agree.</summary>
+    /// <param name="swapped">There was a sign of a new wallpaper; otherwise this only checks, and stops after one look that shows nothing new</param>
+    async void Follow(bool swapped)
+    {
+        int turn = ++_follow, at = 0; var s = Store.Now;
+        foreach (var when in swapped ? Follower.Swap : Follower.Check)
+        {
+            _coloursAt = DateTime.UtcNow; await Task.Delay(when - at); at = when; if (turn != _follow || Store.Now.Colours != s.Colours || !Pill.Shown) return;
+            Scheme got; try { got = await Task.Run(() => Wallpaper.Read(s)); } catch (Exception ex) when (ex is ExternalException) { Log.Write("Could not read the wallpaper colours", ex); return; }
+            if (turn != _follow || Store.Now.Colours != s.Colours) return; if (_follower.Offer(_scheme, got, swapped ? 2 : 3)) Wear(got); if (!swapped && !_follower.Doubts) return;
+        }
     }
 
     public void ToggleMic() { Audio.SetMicMuted(Audio.MicMuted != true); _dock?.Minute(); if (!Pill.IsOpen && !Quiet && LastFront != 0) Native.SetForegroundWindow(LastFront); }

@@ -17,6 +17,21 @@ static class Wallpaper
         return Small() is byte[] dots ? Palette.From(dots) : WindowsAccent() ?? Scheme.Neutral;
     }
 
+    static string? _config; static uint _of;
+    /// <summary>
+    /// A number that changes when another wallpaper is chosen: the windows wallpaper programs keep behind the icons, and when Wallpaper
+    /// Engine last wrote down its choice. Costs next to nothing, so it can be asked every second. Only the date of that file is looked at.
+    /// </summary>
+    public static long Mark()
+    {
+        var h = new HashCode(); var desktop = Native.FindWindowW("Progman", null); uint engine = 0; int most = 60; Under(desktop, 0);
+        for (nint w = 0; most-- > 0 && (w = Native.FindWindowExW(0, w, "WorkerW", null)) != 0;) Under(w, 1);
+        if (engine != _of) { _of = engine; _config = null; if (engine != 0) try { using var p = System.Diagnostics.Process.GetProcessById((int)engine); _config = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(p.MainModule?.FileName) ?? "", "config.json"); } catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { } }
+        if (_config is { } c) try { h.Add(System.IO.File.GetLastWriteTimeUtc(c)); } catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { }
+        return h.ToHashCode();
+        void Under(nint parent, int deep) { for (nint k = 0; parent != 0 && most-- > 0 && (k = Native.FindWindowExW(parent, k, null, null)) != 0;) { h.Add(k); if (Native.Class(k).StartsWith("WPE", StringComparison.Ordinal)) Native.GetWindowThreadProcessId(k, out engine); if (deep < 1) Under(k, deep + 1); } }
+    }
+
     static Scheme? WindowsAccent() =>
         Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\DWM", "AccentColor", null) is int v
             ? Palette.FromColor(new((byte)v, (byte)(v >> 8), (byte)(v >> 16))) : null;

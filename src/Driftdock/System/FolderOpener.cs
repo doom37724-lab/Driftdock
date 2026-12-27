@@ -56,7 +56,7 @@ static class FolderOpener
                 if (shell is not null) { if (shell.GetValue(Before) is string was) { shell.SetValue("", was); shell.DeleteValue(Before, false); } else if (shell.GetValue("") is "open") shell.DeleteValue("", false); }
             Tidy(c, k + @"\shell"); Tidy(c, k);
         }
-        if (Ours(c, WinE + @"\shell\opennewwindow")) { c.DeleteSubKeyTree(WinE + @"\shell\opennewwindow", false); Tidy(c, WinE + @"\shell"); Tidy(c, WinE); }
+        if (Ours(c, WinE + @"\shell\opennewwindow")) { c.DeleteSubKeyTree(WinE + @"\shell\opennewwindow", false); Tidy(c, WinE + @"\shell"); Tidy(c, WinE); Tidy(c, "CLSID"); }
     }
     static void Tidy(RegistryKey c, string key) { using (var k = c.OpenSubKey(key)) if (k is null || k.SubKeyCount + k.ValueCount > 0) return; c.DeleteSubKey(key, false); }
 }
