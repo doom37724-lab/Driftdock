@@ -24,7 +24,7 @@ if (args.Length > 0 && int.TryParse(args[0], out var id))
     catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
 }
 for (int i = 0; i < 10; i++) { Taskbar.Show(); Thread.Sleep(200); if (Taskbar.Visible) break; }
-if (ending is not null) { if (!CalledOff(ending)) return; why = Stopped; }
+if (ending is not null) { using (ending) if (!CalledOff(ending)) return; why = Stopped; }   // let go before opening Driftdock: that raises it, and a raised one would end the next wait at once
 while (why.Length > 0)
 {
     if (next is not { } n) { Log.Closed(SigningOut() ? why : $"{why} That was {Comeback.Most + 1} times in a row, so it stays closed."); return; }

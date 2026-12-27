@@ -102,7 +102,14 @@ public sealed class Store
                 if (!_shut) Log.Write("The settings can't be opened, so nothing is saved until they can", ex); _shut = true; return null;
             }
     }
-    Settings? Spare() { try { return Parse(_file + ".bak"); } catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return null; } }
+    /// <summary>The copy from an earlier start. Waited for as well: without it Driftdock starts afresh, and that is saved.</summary>
+    Settings? Spare()
+    {
+        for (int i = 1; ; i++)
+            try { return Parse(_file + ".bak"); }
+            catch (JsonException) { return null; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { if (i == 20 || !File.Exists(_file + ".bak")) return null; Thread.Sleep(50); }
+    }
     static Settings Parse(string file)
     {
         var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(file), Json) ?? throw new JsonException();

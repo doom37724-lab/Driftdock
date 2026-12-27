@@ -5,7 +5,7 @@ namespace Driftdock.Sys;
 /// <summary>Reads a reminder typed in plain words: "pizza in 12 min", "call mum at 6pm", "bins tomorrow 8:30".</summary>
 public static partial class ReminderText
 {
-    [GeneratedRegex(@"\bin\s+(?:(\d{1,3})|(?<half>half)\s+an|an?)\s*(minutes?|mins?|m|hours?|hrs?|h|days?|d)\b(?:(\s+and\s+a\s+half\b)|(?<=h|hrs?|hours?)\s*(?:,|and\b)?\s*(\d{1,3})\s*(?:minutes|minute(?!\s+\w)|mins?|m)\b)?", RegexOptions.IgnoreCase)] private static partial Regex In();   // not "in an hour 20 minute nap"
+    [GeneratedRegex(@"\bin\s+(?:(\d{1,3})|(?<half>half)\s+an|an?)\s*(minutes?|mins?|m|hours?|hrs?|h|days?|d)\b(?:(\s+and\s+a\s+half\b)|(?<=h|hrs?|hours?)\s*,?\s*(?:and\b)?\s*(\d{1,3})\s*(?:minutes|minute(?!\s+\w)|mins?|m)\b)?", RegexOptions.IgnoreCase)] private static partial Regex In();   // not "in an hour 20 minute nap"
     [GeneratedRegex(@"\b(?:(tomorrow|today|tonight)\s*)?(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b|\b(?:(tomorrow|today|tonight)\s*)?(?:at\s+)?(\d{1,2}):(\d{2})\b|\b(?:(tomorrow|today|tonight)\s+)?at\s+(\d{1,2})\b", RegexOptions.IgnoreCase)] private static partial Regex At();
     [GeneratedRegex(@"\b(tomorrow|tonight)\b", RegexOptions.IgnoreCase)] private static partial Regex Day();
     // "about friday" and "until friday" say what it is about, not when; "every fri" asks for something this can't do

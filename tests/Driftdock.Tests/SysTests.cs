@@ -29,6 +29,8 @@ public class ReminderTests
     [InlineData("oven in 1 hour 30 minutes", "Oven", "2026-12-19 16:30")]
     [InlineData("oven in 1 hour and 30 min", "Oven", "2026-12-19 16:30")]
     [InlineData("oven in 2 hrs, 5 mins", "Oven", "2026-12-19 17:05")]
+    [InlineData("oven in 1 hour, and 30 minutes", "Oven", "2026-12-19 16:30")]
+    [InlineData("in 1 hour, run 30 minutes", "Run 30 minutes", "2026-12-19 16:00")]
     [InlineData("oven in 1h 30m", "Oven", "2026-12-19 16:30")]
     [InlineData("in an hour and 15 minutes call mum", "Call mum", "2026-12-19 16:15")]
     [InlineData("in 0 hours 20 minutes tea", "Tea", "2026-12-19 15:20")]
@@ -257,6 +259,11 @@ public class StoreTests : IDisposable
         Good(); File.WriteAllText(F, left); var s = new Store(_d); Assert.True(s.Now.VideoMode); Assert.Single(s.Now.Reminders); Assert.Equal("Mine", s.Now.Pins!.Single().Name); Assert.Equal(left, File.ReadAllText(F + ".broken"));
         Assert.Single(new Store(_d).Now.Reminders);   // the damaged one never takes the place of the copy
         s.Set(x => x with { DockOn = false }); var b = new Store(_d).Now; Assert.False(b.DockOn); Assert.Single(b.Reminders);
+    }
+    [Fact] public async Task TheCopyIsWaitedForToo()
+    {
+        Good(); File.WriteAllText(F, ""); var open = new FileStream(F + ".bak", FileMode.Open, FileAccess.Read, FileShare.None); var let = Task.Run(async () => { await Task.Delay(200); open.Dispose(); });
+        Assert.Single(new Store(_d).Now.Reminders); await let;
     }
     [Theory] [InlineData("")] [InlineData("\0\0\0\0")] public void ADamagedFileWithoutACopyStartsAfresh(string left)
     {

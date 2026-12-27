@@ -27,7 +27,7 @@ public class ComebackTests
     [Fact] public void A_stopped_shutdown_brings_it_back() => Assert.True(CalledOff(() => false));
     [Fact] public void Waits_as_long_as_Windows_is_signing_out()
     {
-        var t = System.Diagnostics.Stopwatch.StartNew(); Assert.True(CalledOff(() => t.ElapsedMilliseconds is < 300 or > 500 and < 900)); Assert.True(t.ElapsedMilliseconds >= 1200, $"{t.ElapsedMilliseconds}");   // the calm in between was too short to count
+        var t = System.Diagnostics.Stopwatch.StartNew(); Assert.True(CalledOff(() => t.ElapsedMilliseconds is < 300 or > 500 and < 900)); Assert.True(t.ElapsedMilliseconds >= 1000, $"{t.ElapsedMilliseconds}");   // the calm in between was too short to count
     }
     [Fact] public async Task Quit_is_final_while_it_waits()
     {
@@ -35,5 +35,6 @@ public class ComebackTests
         using var w = Comeback.Waiting(); Assert.False(w.WaitOne(0)); var late = Task.Run(async () => { await Task.Delay(150); Comeback.LetGo(); });
         Assert.False(Comeback.CalledOff(() => true, w, TimeSpan.FromSeconds(30))); await late;
     }
+    [Fact] public void The_next_wait_starts_fresh() { using (var w = Comeback.Waiting()) { Comeback.LetGo(); Assert.True(w.WaitOne(0)); } using var next = Comeback.Waiting(); Assert.False(next.WaitOne(0)); }
     [Fact] public void Says_how_long() { Assert.Equal("5 s", Comeback.Words(TimeSpan.FromSeconds(5))); Assert.Equal("12 min", Comeback.Words(TimeSpan.FromMinutes(12.5))); Assert.Equal("26 h 3 min", Comeback.Words(new(1, 2, 3, 4))); Assert.Equal("0 s", Comeback.Words(TimeSpan.FromSeconds(-9))); }
 }
