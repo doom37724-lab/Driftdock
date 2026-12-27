@@ -22,7 +22,7 @@ Every version on GitHub is listed here, newest first. Downloads are on the [Rele
 - The file window always has the same colours as the dock.
 - **The Start menu shows your own browser** first, instead of always Microsoft Edge.
 - **Clicking an app on the dock no longer hides it** when Start, the panel or the settings were in front. It comes forward.
-- **Windows' own Start menu is noticed every time it comes up.** In today's Windows 11 its search box is in front, and Driftdock only looked for the menu itself. Then you were left with the menu of Windows and its own list of apps.
+- **Windows' own Start menu is noticed every time it comes up.** In today's Windows 11 its search box is in front, and Driftdock only looked for the menu itself. And when it did notice, Windows didn't let it step in front. Then you were left with the menu of Windows and its own list of apps. Now that one is closed first.
 - **The Start menu stays when it opens together with the one of Windows.** Before, both could disappear again at once. An app that is still starting doesn't push the menu away either.
 - A list of apps that Windows gave only half of, for example right after signing in, is read again instead of being kept. New apps show up within a minute.
 - An icon that Windows couldn't give at first is asked for again, instead of staying empty until the next start.
