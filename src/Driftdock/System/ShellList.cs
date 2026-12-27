@@ -12,7 +12,7 @@ sealed class ShellList
     interface IItem
     {
         void BindToHandler(nint c, ref Guid what, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out object o); void GetParent(out nint p); [PreserveSig] int GetDisplayName(uint kind, out nint name); void GetAttributes(uint m, out uint a); void Compare(nint o, uint h, out int r);
-        void Store1(); void Store2(); void Store3(); void Update(nint c); void GetProperty(ref KEY k, nint v); void GetCLSID(ref KEY k, out Guid g); void GetFileTime(ref KEY k, out long t); void GetInt32(ref KEY k, out int v); [PreserveSig] int GetString(ref KEY k, out nint text);
+        void Store1(); void Store2(); void Store3(); void Descriptions(); void Update(nint c); void GetProperty(ref KEY k, nint v); void GetCLSID(ref KEY k, out Guid g); void GetFileTime(ref KEY k, out long t); void GetInt32(ref KEY k, out int v); [PreserveSig] int GetString(ref KEY k, out nint text);
     }
     [ComImport, Guid("70629033-E363-4A28-A567-0DB78006E6D7"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IEnum { [PreserveSig] int Next(uint n, [MarshalAs(UnmanagedType.Interface)] out object? item, out uint got); }

@@ -50,9 +50,10 @@ sealed class Media(Dispatcher ui)
     void Pick()
     {
         var s = Best();
-        if (s is not null && _one is not null && s.SourceAppUserModelId == _one.SourceAppUserModelId) { Times(_one); return; }
-        if (_one is not null) { _one.MediaPropertiesChanged -= OnProps; _one.TimelinePropertiesChanged -= OnTime; }
-        _one = s;
+        // a player can start again under the same name: then the old session is dead, and only a new look brings the song back
+        if (s is not null && s == _one) { Times(s); if (Now is not null) return; }
+        var old = _one; _one = s;
+        if (old is not null) try { old.MediaPropertiesChanged -= OnProps; old.TimelinePropertiesChanged -= OnTime; } catch (COMException) { }   // it is gone already
         if (s is null) { _turn++; Now = null; Cover = null; Changed?.Invoke(); return; }
         s.MediaPropertiesChanged += OnProps; s.TimelinePropertiesChanged += OnTime;
         Load(s);
@@ -68,8 +69,8 @@ sealed class Media(Dispatcher ui)
         {
             if (_all is null) return null;
             var all = _all.GetSessions().ToList(); var first = _all.GetCurrentSession()?.SourceAppUserModelId;
-            foreach (var gone in _heard.Where(h => !all.Exists(a => a.SourceAppUserModelId == h.SourceAppUserModelId)).ToList()) { gone.PlaybackInfoChanged -= OnPlay; _heard.Remove(gone); }
-            foreach (var a in all.Where(a => !_heard.Exists(h => h.SourceAppUserModelId == a.SourceAppUserModelId))) { a.PlaybackInfoChanged += OnPlay; _heard.Add(a); }
+            foreach (var gone in _heard.Where(h => !all.Exists(a => a == h)).ToList()) { _heard.Remove(gone); try { gone.PlaybackInfoChanged -= OnPlay; } catch (COMException) { } }
+            foreach (var a in all.Where(a => !_heard.Exists(h => h == a))) { a.PlaybackInfoChanged += OnPlay; _heard.Add(a); }
             return all.MaxBy(a =>
             {
                 if (a.GetPlaybackInfo() is not { } i) return -1;   // a player that is just closing has nothing to say

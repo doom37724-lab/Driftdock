@@ -10,11 +10,17 @@ static class Wallpaper
 {
     const int W = 64, H = 36;
 
-    public static Scheme Read(Settings s)
+    public static Scheme Read(Settings s) => See(s, out _) ?? WindowsAccent() ?? Scheme.Neutral;
+
+    /// <summary>Null when there is no desktop to look at, as while Explorer starts again: that says nothing about the wallpaper.</summary>
+    /// <param name="black">The desktop is all black, or Windows gave a black picture: these colours are only right when it stays like that</param>
+    public static Scheme? See(Settings s, out bool black)
     {
+        black = false;
         if (s.Colours == Look.Own) return Palette.FromPair(Rgb.Read(s.ColourLeft) ?? new(20, 120, 150), Rgb.Read(s.ColourRight) ?? new(60, 60, 160));
         if (s.Colours == Look.Windows) return WindowsAccent() ?? Scheme.Neutral;
-        return Small() is byte[] dots ? Palette.From(dots) : WindowsAccent() ?? Scheme.Neutral;
+        if (Small() is not { } dots) return null;
+        black = dots.Length == 0; return black ? WindowsAccent() ?? Scheme.Neutral : Palette.From(dots);
     }
 
     static string? _config; static uint _of;
@@ -36,7 +42,8 @@ static class Wallpaper
         Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\DWM", "AccentColor", null) is int v
             ? Palette.FromColor(new((byte)v, (byte)(v >> 8), (byte)(v >> 16))) : null;
 
-    internal static byte[]? Small()
+    /// <returns>Null when it can't be looked at, and nothing at all when it is black</returns>
+    static byte[]? Small()
     {
         var desktop = Native.FindWindowW("Progman", null);
         if (desktop == 0 || !Native.GetWindowRect(desktop, out var r) || r.Width <= 0) return null;
@@ -49,7 +56,7 @@ static class Wallpaper
             Native.SetStretchBltMode(small, 4);   // averages, so thin lines don't decide the colour
             Native.StretchBlt(small, 0, 0, W, H, big, 0, 0, r.Width, r.Height, 0x00CC0020);
             Native.SelectObject(small, o2); o2 = 0;
-            return Native.Dots(smallBmp) is var (dots, _, _) && dots.Any(b => b > 8) ? dots : null;   // all black = Windows gave us nothing
+            return Native.Dots(smallBmp) is var (dots, _, _) ? dots.Any(b => b > 8) ? dots : [] : null;
         }
         finally
         {

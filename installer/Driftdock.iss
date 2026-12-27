@@ -74,10 +74,11 @@ begin
 end;
 
 // Asks a running Driftdock to close (its taskbar guard then puts the taskbar back and ends too), and waits for both.
+// Also when only the guard is there: after a stopped shutdown it waits a moment and would open Driftdock again.
 function CloseRunning(): Boolean;
 var code, i: Integer;
 begin
-  if FileExists(ExpandConstant('{app}\Driftdock.exe')) and CheckForMutexes('Local\Driftdock.SingleInstance,Local\Driftdock.Files') then
+  if FileExists(ExpandConstant('{app}\Driftdock.exe')) and CheckForMutexes('Local\Driftdock.SingleInstance,Local\Driftdock.Guard,Local\Driftdock.Files') then
     Exec(ExpandConstant('{app}\Driftdock.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, code);
   for i := 1 to 75 do begin
     Result := not CheckForMutexes('Local\Driftdock.SingleInstance,Local\Driftdock.Guard,Local\Driftdock.Files');

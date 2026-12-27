@@ -161,7 +161,17 @@ public class MenuTests
         for (int i = 0; i < 3; i++) { var t = new Thread(Old); t.SetApartmentState(ApartmentState.STA); t.Start(); t.Join(); GC.Collect(); await Search.LoadApps(0); Assert.Equal(n, Search.All.Count); Assert.True(Search.Settled); }
         dynamic s = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")!)!; int raw = s.NameSpace("shell:AppsFolder").Items().Count; Assert.InRange(n, raw * .5, raw);   // nothing went missing on the way
         var names = new HashSet<string>(); foreach (dynamic i in s.NameSpace("shell:AppsFolder").Items()) names.Add(Search.AppsFolder + (string)i.Path); Assert.All(Search.All, a => Assert.Contains(a.Target, names));
-        var recent = await Search.Recent(6); Assert.All(recent, f => Assert.True(System.IO.File.Exists(f.Target)));
+        // the program behind each one, asked in the other way too: a wrong question to Windows gives no error, only nothing
+        int with = 0; foreach (dynamic i in s.NameSpace("shell:AppsFolder").Items()) { string id = i.Path; if (id.Contains('!')) continue; var exe = i.ExtendedProperty("System.Link.TargetParsingPath") as string; if (exe is not null) with++; Assert.Equal(exe, ShellList.At(Search.AppsFolder + id)?.Text(ShellList.Target)); Assert.Equal((i.ExtendedProperty("System.Link.Arguments") as string ?? "").Trim(), (ShellList.At(Search.AppsFolder + id)?.Text(ShellList.Words) ?? "").Trim()); }
+        if (with > 5) Assert.True(Search.All.Count(x => x.Exe is not null) > 3);
+        var web = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice", "ProgId", null) as string; if (web?.StartsWith("Opera") == true || web == "ChromeHTML" || web == "MSEdgeHTM") Assert.NotNull(Search.Browser);
+    }
+
+    [Fact] public void AShortcutSaysWhatItOpens()
+    {
+        var d = System.IO.Directory.CreateTempSubdirectory("driftdock-lnk-").FullName; string to = System.IO.Path.Combine(d, "a b.txt"), lnk = System.IO.Path.Combine(d, "x.lnk"); System.IO.File.WriteAllText(to, "x");
+        try { dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!; var l = sh.CreateShortcut(lnk); l.TargetPath = to; l.Arguments = "one two"; l.Save(); Assert.Equal(to, ShellList.At(lnk)!.Text(ShellList.Target), true); Assert.Equal("one two", ShellList.At(lnk)!.Text(ShellList.Words)); Assert.Null(ShellList.At(to)!.Text(ShellList.Target)); Assert.Null(ShellList.At(d + @"\gone.lnk")); }
+        finally { System.IO.Directory.Delete(d, true); }
     }
 
     [Fact] public void ToolsWithExtraWordsKeepTheirPlace()

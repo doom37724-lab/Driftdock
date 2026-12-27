@@ -67,21 +67,53 @@ public sealed class Store
     public Settings Now { get; private set; }
     public event Action? Changed;
 
-    public Store(string? folder = null) { _file = Path.Combine(folder ?? Folder, "settings.json"); Now = Read(); }
+    public Store(string? folder = null) { _file = Path.Combine(folder ?? Folder, "settings.json"); Now = Read(20) ?? Spare() ?? new(); }
 
-    Settings Read()
+    /// <summary>The settings are there, but another program keeps them shut. Until they can be read nothing is written, so they can't be lost.</summary>
+    bool _shut;
+    /// <summary>Tries again when the settings could not be opened at the start.</summary>
+    /// <returns>True when they were read now, and took the place of what was used meanwhile</returns>
+    public bool Again()
     {
-        try
-        {
-            if (!File.Exists(_file)) return new();
-            var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(_file), Json) ?? new();
-            return s with { Reminders = s.Reminders ?? [], Kept = s.Kept ?? [], Sites = Sys.Sites.Clean(s.Sites) };
-        }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
-        {
-            try { File.Copy(_file, _file + ".broken", true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-            return new();
-        }
+        if (!_shut) return false; var s = Read(1); if (_shut) return false;
+        Now = s ?? Spare() ?? new(); Changed?.Invoke(); return true;
+    }
+
+    /// <summary>Null when the file is damaged, or when it stays shut (see <see cref="_shut"/>).</summary>
+    Settings? Read(int tries)
+    {
+        for (int i = 1; ; i++)
+            try
+            {
+                if (!File.Exists(_file)) { _shut = false; return new(); }
+                var s = Parse(_file); _shut = false;
+                try { if (File.GetLastWriteTimeUtc(_file) != File.GetLastWriteTimeUtc(_file + ".bak")) File.Copy(_file, _file + ".bak", true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // these are good: keep them for a bad day
+                return s;
+            }
+            catch (JsonException ex)
+            {
+                _shut = false; Log.Write("The settings are damaged and put aside. If there is a copy from an earlier start, that is used", ex);
+                try { File.Copy(_file, _file + ".broken", true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                return null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (i < tries) { Thread.Sleep(50); continue; }
+                if (!_shut) Log.Write("The settings can't be opened, so nothing is saved until they can", ex); _shut = true; return null;
+            }
+    }
+    /// <summary>The copy from an earlier start. Waited for as well: without it Driftdock starts afresh, and that is saved.</summary>
+    Settings? Spare()
+    {
+        for (int i = 1; ; i++)
+            try { return Parse(_file + ".bak"); }
+            catch (JsonException) { return null; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { if (i == 20 || !File.Exists(_file + ".bak")) return null; Thread.Sleep(50); }
+    }
+    static Settings Parse(string file)
+    {
+        var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(file), Json) ?? throw new JsonException();
+        return s with { Reminders = s.Reminders ?? [], Kept = s.Kept ?? [], Sites = Sys.Sites.Clean(s.Sites) };
     }
 
     public void Set(Func<Settings, Settings> change)
@@ -91,14 +123,21 @@ public sealed class Store
 
     void Save()
     {
+        if (_shut) return;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
-            File.WriteAllText(_file + ".new", JsonSerializer.Serialize(Now, Json));
-            for (int i = 0; ; i++)
-                try { File.Move(_file + ".new", _file, true); break; }
-                catch (Exception ex) when (i < 10 && (ex is IOException || ex is UnauthorizedAccessException)) { Thread.Sleep(15); }   // a backup or virus scanner has it open for a moment
+            // really on the disk before it takes the old one's place, or a power cut could leave an empty file
+            using (var f = new FileStream(_file + ".new", FileMode.Create, FileAccess.Write)) { f.Write(JsonSerializer.SerializeToUtf8Bytes(Now, Json)); f.Flush(true); }
+            Swap(_file, 10);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Write("Could not save settings", ex); }
+    }
+    /// <summary>Puts the side file in the place of the real one.</summary>
+    internal static void Swap(string file, int again)
+    {
+        for (int i = 0; ; i++)
+            try { File.Move(file + ".new", file, true); return; }
+            catch (Exception ex) when (i < again && (ex is IOException || ex is UnauthorizedAccessException)) { Thread.Sleep(15); }   // a backup or virus scanner has it open for a moment
     }
 }

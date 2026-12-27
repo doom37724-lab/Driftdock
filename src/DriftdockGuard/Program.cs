@@ -6,7 +6,7 @@ using Driftdock.Sys;
 // and then shows the taskbar again. When Driftdock didn't close on purpose, it also writes down why and opens it again.
 // Run without a number, it only shows the taskbar.
 using var here = new Mutex(false, @"Local\Driftdock.Guard");   // lets the installer see it is still working
-int? next = null; string why = "";
+int? next = null; string why = ""; EventWaitHandle? ending = null; const string Stopped = "Signing out or shutting down was stopped.";
 if (args.Length > 0 && int.TryParse(args[0], out var id))
 {
     using var flag = Comeback.Flag(id);   // before looking for Driftdock: while that runs it holds the same flag
@@ -17,12 +17,14 @@ if (args.Length > 0 && int.TryParse(args[0], out var id))
         var began = app.StartTime; app.WaitForExit(); var ran = DateTime.Now - began;
         bool onPurpose = flag.WaitOne(0);
         next = Comeback.Next(onPurpose, SigningOut(), ran, Comeback.Times(args));
-        if (!onPurpose) why = Ended(app, ran);
+        if (!onPurpose && app.ExitCode == Comeback.Ending) { ending = Comeback.Waiting(); next = ran >= Comeback.Settled ? 0 : Comeback.Times(args); }   // no fault, so it doesn't count
+        else if (!onPurpose) why = Ended(app, ran);
     }
     // Gone already, before this guard could look. That can also be a normal Quit, so only the taskbar matters.
     catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
 }
 for (int i = 0; i < 10; i++) { Taskbar.Show(); Thread.Sleep(200); if (Taskbar.Visible) break; }
+if (ending is not null) { using (ending) if (!CalledOff(ending)) return; why = Stopped; }   // let go before opening Driftdock: that raises it, and a raised one would end the next wait at once
 while (why.Length > 0)
 {
     if (next is not { } n) { Log.Closed(SigningOut() ? why : $"{why} That was {Comeback.Most + 1} times in a row, so it stays closed."); return; }
@@ -37,6 +39,7 @@ while (why.Length > 0)
         {
             if (!again.HasExited) continue;
             if (flag.WaitOne(0) || again.ExitCode == 0) return;   // asked to quit, or somebody had opened Driftdock already
+            if (again.ExitCode == Comeback.Ending) { using var w = Comeback.Waiting(); if (!CalledOff(w)) return; next = n; why = Stopped; break; }
             next = Comeback.Next(false, SigningOut(), time.Elapsed, n); why = Ended(again, time.Elapsed); Thread.Sleep(2000); break;
         }
     }
@@ -44,6 +47,7 @@ while (why.Length > 0)
 }
 
 static bool SigningOut() => Native.GetSystemMetrics(0x2000) != 0;
+static bool CalledOff(EventWaitHandle letGo) => Comeback.CalledOff(SigningOut, letGo, TimeSpan.FromSeconds(10));
 static string Ended(Process p, TimeSpan ran)
 {
     int? code = null; try { code = p.ExitCode; } catch (InvalidOperationException) { }

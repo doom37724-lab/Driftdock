@@ -45,6 +45,8 @@ public class ExplorerTests
         Assert.False(f.Offer(red, mix, 2)); Assert.False(f.Offer(red, blue, 2)); Assert.True(f.Offer(red, blue, 2));   // fading over: the halfway colour is skipped
         Assert.False(f.Offer(red, blue, 3)); Assert.False(f.Offer(red, red, 3)); Assert.False(f.Offer(red, blue, 3)); Assert.False(f.Offer(red, blue, 3)); Assert.True(f.Offer(red, blue, 3));   // in between it looked like before: that doesn't count
         Follower.Tell(blue); Assert.Equal(blue, Follower.Told());
+        var open = new FileStream(Path.Combine(Log.Folder, "colours.json"), FileMode.Open, FileAccess.Read, FileShare.Read); var let = new Thread(() => { Thread.Sleep(20); open.Dispose(); }); let.Start();   // a thread of its own: the pool can be busy for longer than Tell waits
+        Follower.Tell(red); let.Join(); Assert.Equal(red, Follower.Told());   // the file window was just reading it
     }
 
     [Fact] public async Task ANewTextFileIsEmpty()
