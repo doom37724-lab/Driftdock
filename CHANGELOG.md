@@ -2,6 +2,18 @@
 
 Every version on GitHub is listed here, newest first. Downloads are on the [Releases page](https://github.com/doom37724-lab/Driftdock/releases).
 
+## 0.7.1
+
+### Added
+- **Unpack archives** from the right-click menu of the file window: "Extract here", "Extract to" a folder of its own, and "Open with WinRAR". It uses WinRAR, or 7-Zip when WinRAR isn't there. Several archives at once work too.
+- The menu key and Shift+F10 open the right-click menu in the file window.
+
+### Fixed
+- Opening a .zip in the file window opens it in WinRAR or 7-Zip when you have one of them, instead of in File Explorer.
+
+### Changed
+- "Windows' own menu..." is now called "Show more options", as in File Explorer.
+
 ## 0.7.0
 
 ### Added

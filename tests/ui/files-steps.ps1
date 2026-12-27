@@ -13,6 +13,7 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l); [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f); [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); public struct R { public int L, T, Rt, B; }
   public static long Find(int pid, string title) { IntPtr f = IntPtr.Zero; EnumWindows((h, l) => { int p; GetWindowThreadProcessId(h, out p); var s = new StringBuilder(200); GetWindowText(h, s, 200); if (p == pid && s.ToString() == title) { f = h; return false; } return true; }, IntPtr.Zero); return (long)f; }
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h); public static long[] All(int pid) { var l = new System.Collections.Generic.List<long>(); EnumWindows((h, x) => { int p; GetWindowThreadProcessId(h, out p); if (p == pid && IsWindowVisible(h)) l.Add((long)h); return true; }, IntPtr.Zero); return l.ToArray(); }
   public static void Shot(IntPtr h, string f) { R r; GetWindowRect(h, out r); using (var b = new Bitmap(r.Rt - r.L, r.B - r.T)) { using (var g = Graphics.FromImage(b)) { g.Clear(Color.FromArgb(20, 60, 74)); var dc = g.GetHdc(); PrintWindow(h, dc, 2); g.ReleaseHdc(dc); } b.Save(f); } }
 }
 '@
@@ -62,6 +63,15 @@ Press "Music"; Start-Sleep 1; Pick "Evening tide.wav"; Key 0x20; Start-Sleep 2; 
 Put "Search all drives" "best week"; Check "search finds it" (Until { (Left) -like "*Best of week*" }); Start-Sleep -Milliseconds 500; Shot "search"
 Put "Search all drives" ""; Check "clearing goes back to the folder" (Until { (Left) -eq "Evening tide.wav" })
 [IO.File]::WriteAllText("$dir\Music\Fresh tune.txt", "x"); Check "a new file shows by itself" (Until { (Left) -like "*Fresh tune.txt*" })
+
+# archives, with the program this PC has for them
+if ((Test-Path "$env:ProgramFiles\WinRAR\WinRAR.exe") -or (Test-Path "$env:ProgramFiles\7-Zip\7zG.exe")) {
+  function MenuItem($name) { foreach ($w in [W]::All($p.Id)) { if ($w -ne $h) { $m = Named $name $Ct::MenuItem ([Windows.Automation.AutomationElement]::FromHandle([IntPtr]$w)); if ($m) { return $m } } } }
+  [IO.File]::WriteAllText("$base\inside.txt", "hello"); Compress-Archive "$base\inside.txt" "$dir\Music\Mods.zip"; Check "the archive shows" (Until { (Left) -like "*Mods.zip*" })
+  Pick "Fresh tune.txt"; Key 0x5D; Check "a text file has a menu without Extract" ((Until { MenuItem "Copy path" }) -and -not (MenuItem "Extract here")); Key 0x1B; Start-Sleep -Milliseconds 400
+  Pick "Mods.zip"; Key 0x5D; $x = 'Extract to "Mods\"'; Check "an archive can be unpacked" (Until { (MenuItem $x) -and (MenuItem "Extract here") }); $i = MenuItem $x
+  if ($i) { $i.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Check "it lands in its own folder" (Until { (Test-Path "$dir\Music\Mods\inside.txt") -and (Left) -like "*Mods|*" }); Shot "unpacked" }
+}
 
 # big icons, and back to lines
 Press "Videos"; Check "back in the videos" (Until { (Left) -like "Recordings*" }); $v = "Lines or big icons (Ctrl and the mouse wheel)"

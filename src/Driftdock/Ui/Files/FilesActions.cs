@@ -16,7 +16,17 @@ sealed partial class FilesWindow
     {
         var folder = e.IsFolder ? e.Path : Shell.FolderBehind(e.Path);
         if (folder is not null) { EndSearch(); p.Go(folder); p.FocusList(); }
-        else if (Shell.Open(e.Path) is { } wrong) Say(wrong);
+        // an archive that Windows would hand to File Explorer goes to the program that is there for it
+        else if ((Archives.ExplorersOwn(e.Path) && Archives.Find() is { } a ? a.Open(e.Path) : Shell.Open(e.Path)) is { } wrong) Say(wrong);
+    }
+
+    /// <summary>Unpacks archives, one after the other: into this folder, or each into a folder of its own.</summary>
+    async void Extract(Archives with, List<string> archives, bool own)
+    {
+        int done = 0; string? last = null; var where = Path.GetDirectoryName(archives[0]) ?? ""; Say($"{with.Name} is unpacking...");
+        await Work(async () => { foreach (var a in archives) { var here = Path.GetDirectoryName(a) ?? ""; var to = own ? Path.Combine(here, Archives.NameFor(a)) : here; if (await with.Extract(a, to)) { done++; last = to; } } return 0; });
+        if (_undo.TryPeek(out var top) && top.Count > 0) _undo.Push([]);   // Undo must not quietly take back something older
+        Again(where, own ? last : null); Say(done == archives.Count ? own && last is not null && done == 1 ? $"Unpacked to {Path.GetFileName(last)}." : "Unpacked." : done > 0 ? "Not everything was unpacked." : "It was not unpacked.");
     }
 
     int _jobs; bool _closing, _undoing, _deleting;
@@ -168,7 +178,8 @@ sealed partial class FilesWindow
         var n = rows[Math.Clamp(i + by, 0, rows.Count - 1)]; if (n == chosen) return; Active.Pick([n]); _viewer!.Show(n.E);
     }
 
-    public void Menu(Pane p)
+    /// <param name="keys">Asked for with the keyboard: it opens at the chosen file instead of at the mouse</param>
+    public void Menu(Pane p, bool keys = false)
     {
         var s = p.Selected; var paths = s.Select(e => e.Path).ToList(); var m = new ContextMenu();
         if (s.Count == 0)
@@ -184,12 +195,19 @@ sealed partial class FilesWindow
                 Add("Open", () => Open(p, e)); if (e.IsFolder) { Add("Open in a new tab", () => AddTab(e.Path)); bool there = _pins.Exists(x => FileWork.Same(x, e.Path)); Add(there ? "Take out of the list on the left" : "Keep in the list on the left", () => Pin(e.Path, !there)); } else Add("Open with...", () => Shell.OpenWith(e.Path, _h));
                 if (p.Results) Add("Go to its folder", () => { EndSearch(); p.Go(Path.GetDirectoryName(e.Path)!, e.Path); }); Add("Big preview", Look); Gap();
             }
+            if (s.TrueForAll(x => !x.IsFolder && Archives.Is(x.Path)) && Archives.Find() is { } zip)
+            {
+                var whole = Archives.Whole(paths); Add("Extract here", () => Extract(zip, whole, false)); Add(whole.Count == 1 ? $"Extract to \"{Archives.NameFor(whole[0])}\\\"" : "Extract each to its own folder", () => Extract(zip, whole, true));
+                if (paths.Count == 1) Add($"Open with {zip.Name}", () => { if (zip.Open(paths[0]) is { } wrong) Say(wrong); }); Gap();
+            }
             Add("Cut", () => Copy(s, true)); Add("Copy", () => Copy(s, false));   // what was right-clicked, even if the list changes meanwhile
             if (Two && !p.Results) { var other = (p == _tab.Left ? _tab.Right : _tab.Left).Folder; var name = Places.NameOf(other); Add($"Copy to {name}", () => _ = Bring(paths, other, false)); Add($"Move to {name}", () => _ = Bring(paths, other, true)); }
             if (s.Count == 1) Add("Rename", () => Rename(s[0])); Add("Delete", () => Delete(s)); Gap(); Add("Copy path", () => FileClip.Text(string.Join(Environment.NewLine, paths)));
             if (s.Count == 1) { Add("Show in File Explorer", () => Shell.InExplorer(paths[0])); Add("Properties", () => Shell.Properties(paths[0], _h)); }
         }
-        bool shift = Keyboard.Modifiers == ModifierKeys.Shift; Gap(); Add("Windows' own menu...", () => Dispatcher.BeginInvoke(() => WindowsMenu(p, s, shift), System.Windows.Threading.DispatcherPriority.ContextIdle)); m.IsOpen = true;
+        bool shift = Keyboard.Modifiers == ModifierKeys.Shift; Gap(); Add("Show more options", () => Dispatcher.BeginInvoke(() => WindowsMenu(p, s, shift), System.Windows.Threading.DispatcherPriority.ContextIdle));
+        if (keys) { m.PlacementTarget = Keyboard.FocusedElement as ListBoxItem ?? (UIElement)p; m.Placement = m.PlacementTarget == p ? System.Windows.Controls.Primitives.PlacementMode.Center : System.Windows.Controls.Primitives.PlacementMode.Bottom; }
+        m.IsOpen = true;
         void Add(string t, Action a) => m.Items.Add(Make.Item(t.Replace("_", "__"), a));
         void Gap() => m.Items.Add(new Separator { Height = 1, Margin = new(8, 4, 8, 4), Background = Make.Brush("Hover") });
     }
@@ -233,6 +251,7 @@ sealed partial class FilesWindow
         else if (none && k == Key.Space) { if (Keyboard.FocusedElement is Button) return false; Look(); }
         else if (none && k == Key.Enter) { if (Keyboard.FocusedElement is Button || Active.Selected is not { Count: > 0 and < 11 } s) return false; foreach (var x in s) Open(Active, x); }
         else if ((k is Key.Left or Key.Right or Key.Up or Key.Down) && (mod is ModifierKeys.None or ModifierKeys.Shift) && Keyboard.FocusedElement is not Button && Active.Arrow(k, mod == ModifierKeys.Shift)) { }
+        else if (none && k == Key.Apps || mod == ModifierKeys.Shift && k == Key.F10) Menu(Active, true);
         else if (ctrl && k == Key.H) ToggleHidden();
         else if (none && k == Key.Back) Active.Up();
         else if (none && k == Key.F2) { if (Active.Selected is [var one]) Rename(one); }
