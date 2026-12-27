@@ -29,6 +29,14 @@ Every version on GitHub is listed here, newest first. Downloads are on the [Rele
 - "Windows' own Start menu" on the dock really opens that one.
 - The dock's search, quick controls and weather buttons close their page again.
 - Starting an app never makes the dock wait. Task Manager comes back when it was minimized.
+- **Settings are safer:** a power cut or a locked file no longer costs you your pins and reminders. There is always a spare copy.
+- Reminders understand "on friday at 3pm", "next monday" and "in 1 hour 30 minutes". Before, these were set for the wrong time.
+- Driftdock comes back after a shutdown that another program stopped.
+- Files dropped on a tab in the file window arrive in that folder.
+- An open file window no longer keeps other folders from being renamed, or a USB stick from being ejected.
+- After a permanent delete that was stopped halfway, the file window says that files are gone, and Undo no longer takes back something older.
+- A download of an update that stops halfway ends by itself, so you can try again.
+- The song no longer gets stuck on "Nothing playing", and the Bluetooth mark follows your headset.
 
 ## 0.6.0
 

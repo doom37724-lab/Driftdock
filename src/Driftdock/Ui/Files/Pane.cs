@@ -19,7 +19,7 @@ sealed class Pane : Border
     readonly DispatcherTimer _soon = new() { Interval = TimeSpan.FromMilliseconds(250) };
     readonly List<string> _before = [], _after = []; List<Row> _rows = []; CancellationTokenSource _stop = new(); FileSystemWatcher? _eye; Point? _down; Row? _downOn, _dropOn; bool _keepOthers, _toggle;
     readonly Lasso _lasso; Point? _boxFrom; HashSet<string> _boxHad = []; bool _boxFlip; ItemsPanelTemplate? _lines; int _icons;
-    bool _loading, _dirty, _counting, _countAgain; string? _want; CancellationTokenSource _count = new();
+    bool _loading, _dirty, _counting, _countAgain; string? _want; CancellationTokenSource _count = new(); bool _inView, _held;
 
     public string Folder { get; private set; } = ""; public bool Results { get; private set; }
     public SortBy Sort { get; private set; } public bool Down { get; private set; }
@@ -67,27 +67,33 @@ sealed class Pane : Border
     public void Forward() => Step(_after, _before);
     void Step(List<string> from, List<string> to) { if (from.Count == 0) return; var was = Folder; var f = from[^1]; from.RemoveAt(from.Count - 1); to.Add(was); Set(f, was); }
     public void Up() { if (Results) { _w.EndSearch(); return; } var p = Places.Parts(Folder); if (p.Count > 1) Go(p[^2].path, Folder); }
-    void Set(string folder, string? pick) { Folder = folder; Results = false; _want = null; _dirty = false; StopCounting(); _rows = []; _lasso.End(); _list.ItemsSource = null; Shapes(); ShowPath(false, true); Watch(); Load(false, pick); _w.Moved(this); }
-    public void Refresh(string? pick = null) { if (!Results) Load(true, pick); }
+    void Set(string folder, string? pick) { Folder = folder; Results = false; _want = null; _dirty = false; StopCounting(); _held = false; _rows = []; _lasso.End(); _list.ItemsSource = null; Shapes(); ShowPath(false, true); Watch(); Load(false, pick); _w.Moved(this); }
+    /// <param name="anew">Fetches every icon and picture again too</param>
+    public void Refresh(string? pick = null, bool anew = false) { if (!Results) Load(true, pick, anew); }
     void StopCounting() { _count.Cancel(); _count = new(); _counting = _countAgain = false; }
-    public void Close() { _stop.Cancel(); _count.Cancel(); _soon.Stop(); _eye?.Dispose(); _eye = null; }
+    public void Close() { _stop.Cancel(); _count.Cancel(); Unwatch(); Find(_list)?.Forget(); }
 
     /// <summary>Lets go of the folder while one it is in gets moved, renamed or deleted: Windows refuses that while it is being watched.</summary>
     public bool Hold(IEnumerable<string> paths)
     {
         if (Folder.Length == 0 || !paths.Any(p => FileWork.Same(p, Folder) || Folder.StartsWith(p.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))) return false;
-        _eye?.Dispose(); _eye = null; _soon.Stop(); return true;
+        LetGo(); return true;
     }
+    /// <returns>False when it had let go before</returns>
+    public bool LetGo() { Unwatch(); if (_held) return false; return _held = true; }
     public void Resume()
     {
-        if (Directory.Exists(Folder)) { Watch(); Refresh(); return; }
+        _held = false; if (Directory.Exists(Folder)) { Watch(); if (_inView) Refresh(); return; }
         var up = Folder; while (!Directory.Exists(up) && Path.GetDirectoryName(up) is { } p) up = p;
         if (!Results) Set(Directory.Exists(up) ? up : Places.Home, null); else { Folder = up; Watch(); }
     }
 
+    /// <summary>Only a folder that can be seen is watched, and looked at again when it comes back into view: nobody can rename or move the folders above a watched one, not even File Explorer.</summary>
+    public bool InView { set { if (_inView == value) return; _inView = value; if (!value) Unwatch(); else if (Folder.Length > 0) { Watch(); if (Places.CanWatch(Folder)) Refresh(); } } }
+    void Unwatch() { _eye?.Dispose(); _eye = null; _soon.Stop(); }
     void Watch()
     {
-        _eye?.Dispose(); _eye = null; if (!Places.CanWatch(Folder)) return;
+        _eye?.Dispose(); _eye = null; if (!_inView || _held || !Places.CanWatch(Folder)) return;
         try
         {
             _eye = new(Folder) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size | NotifyFilters.LastWrite };
@@ -97,16 +103,18 @@ sealed class Pane : Border
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException) { _eye?.Dispose(); _eye = null; }
     }
 
-    async void Load(bool again, string? pick = null)
+    async void Load(bool again, string? pick = null, bool anew = false)
     {
         if (pick is not null) _want = pick; _stop.Cancel(); var stop = (_stop = new()).Token; var folder = Folder; if (!again) _empty.Text = "";
-        List<Row> rows; string? wrong = null; var (by, down) = (Sort, Down); bool hidden = _w.Hidden; _loading = true;
+        List<Row> rows; string? wrong = null; var (by, down) = (Sort, Down); bool hidden = _w.Hidden; var had = anew ? [] : _rows; _loading = true;
         try
         {
             rows = await Task.Run(() =>
             {
                 var all = Listing.Read(folder, stop, hidden); var size = all.Where(e => e.IsFolder && !e.Link).ToDictionary(e => e.Path, e => Sizes.Known(e.Path) ?? -1);
-                return Listing.Sort(all, by, down, e => e.IsFolder ? size.GetValueOrDefault(e.Path, -1) : e.Size).Select(e => new Row(e) { Size = e.IsFolder ? size.GetValueOrDefault(e.Path, -1) : e.Size }).ToList();
+                // what didn't change keeps its line, and with it its picture: a busy folder is read again up to four times a second
+                var old = had.ToDictionary(r => r.E.Path); long Big(Entry e) => e.IsFolder ? size.GetValueOrDefault(e.Path, -1) : e.Size;
+                return Listing.Sort(all, by, down, Big).Select(e => old.TryGetValue(e.Path, out var o) && o.E == e && o.Size == Big(e) ? o : new Row(e) { Size = Big(e) }).ToList();
             }, stop);
         }
         catch (OperationCanceledException) { return; }
@@ -125,7 +133,7 @@ sealed class Pane : Border
         var chosen = pick is not null ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) { pick } : again ? _list.SelectedItems.Cast<Row>().Select(r => r.E.Path).ToHashSet(StringComparer.OrdinalIgnoreCase) : new HashSet<string>();
         double at = again ? Scroller?.VerticalOffset ?? 0 : 0; bool focus = _list.IsKeyboardFocusWithin;
         _rows = rows; Bars(); _list.ItemsSource = rows; _empty.Text = rows.Count == 0 ? empty : "";
-        var found = rows.Where(r => chosen.Contains(r.E.Path)).ToList(); if (found.Count > 0) { Pick(found); if (pick is not null) _list.ScrollIntoView(found[0]); }
+        var found = rows.Where(r => chosen.Contains(r.E.Path)).ToList(); if (found.Count > 0) { Pick(found); if (pick is not null) _list.ScrollIntoView(found[0]); } else if (_list.SelectedItems.Count > 0) Pick([]);   // lines that were kept would stay chosen
         if (again && pick is null) Scroller?.ScrollToVerticalOffset(at);
         if (focus || pick is not null && _w.Active == this && Keyboard.FocusedElement is not TextBox { IsReadOnly: false }) FocusList();
         Light(); Heads(); _w.Picked(this);

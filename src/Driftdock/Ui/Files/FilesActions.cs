@@ -25,9 +25,9 @@ sealed partial class FilesWindow
     /// <summary>Runs one file job. The window stays until all are done, and folders that are about to go are let go of first.</summary>
     async Task<T> Work<T>(Func<Task<T>> job, IEnumerable<string>? going = null)
     {
-        _jobs++; var held = going is null ? [] : Panes.Where(p => p.Hold(going)).ToList();
+        _jobs++; var held = going is null ? [] : Panes.Where(p => p.Hold(going)).ToList(); if (going is not null) { _asking++; Others(true); }
         try { return await job(); }
-        finally { if (--_jobs == 0 && _closing) _ = Dispatcher.BeginInvoke(Close); else { var open = Panes.ToHashSet(); held.Where(open.Contains).ToList().ForEach(p => p.Resume()); } }
+        finally { if (going is not null && --_asking == 0) Others(false); if (--_jobs == 0 && _closing) _ = Dispatcher.BeginInvoke(Close); else { var open = Panes.ToHashSet(); held.Where(open.Contains).ToList().ForEach(p => p.Resume()); } }
     }
 
     /// <summary>Files were dropped. What an archive program or mail app puts in the temp folder is gone right after the drop, so that is waited for.</summary>
@@ -58,7 +58,7 @@ sealed partial class FilesWindow
         if (r.Steps.Count > 0) _undo.Push(r.Steps); else if ((r.Made.Count > 0 || gone) && _undo.TryPeek(out var top) && top.Count > 0) _undo.Push([]); _undoButton.IsEnabled = _undo.Count > 0 && !_undoing;
         foreach (var p in r.Steps.SelectMany(s => new[] { s.From, s.To }).Concat(r.Made)) Sizes.Forget(p);
         Again(where, pick); if (Active.Results && r.Steps.Count > 0) Find(true);
-        Say(r.Finished ? said : r.Made.Count + r.Steps.Count == 0 ? "Nothing was changed." : "Not everything was done.");
+        Say(r.Finished ? said : r.Made.Count + r.Steps.Count + r.Gone == 0 ? "Nothing was changed." : r.Gone > 0 ? "Not everything was done, and some things were deleted for good." : "Not everything was done.");
     }
     void Again(string? where, string? pick) { foreach (var p in Panes.ToList()) p.Refresh(where is not null && p == Active && FileWork.Same(p.Folder, where) ? pick : null); }
 
@@ -83,8 +83,8 @@ sealed partial class FilesWindow
         try
         {
             var r = await Work(() => FileWork.Delete(paths, _h), paths);
-            // without a place in the Recycle Bin there is nothing to undo: Windows asked, and deleted it for good
-            Done(r, r.Steps.Count == 0 ? "Deleted." : $"{Count(r.Steps.Count)} in the Recycle Bin. Undo brings {(r.Steps.Count == 1 ? "it" : "them")} back.", null, null, r.Finished && r.Steps.Count == 0);
+            // without a place in the Recycle Bin there is nothing to undo: Windows asked, and deleted it for good, also when it was stopped halfway
+            Done(r, r.Steps.Count == 0 ? "Deleted." : $"{Count(r.Steps.Count)} in the Recycle Bin. Undo brings {(r.Steps.Count == 1 ? "it" : "them")} back.", null, null, r.Gone > 0);
         }
         finally { _deleting = false; }
     }
@@ -222,7 +222,7 @@ sealed partial class FilesWindow
         else if (alt && k == Key.Left) Active.Back();
         else if (alt && k == Key.Right) Active.Forward();
         else if (alt && k == Key.Up) Active.Up();
-        else if (k == Key.F5) { Sizes.Forget(Active.Folder); Active.Refresh(); }
+        else if (k == Key.F5) { Sizes.Forget(Active.Folder); Active.Refresh(null, true); }
         else return false;
         return true;
     }

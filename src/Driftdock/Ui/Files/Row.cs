@@ -14,7 +14,7 @@ sealed class Row(Entry e) : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged; void Tell(string p) => PropertyChanged?.Invoke(this, new(p));
 
     public Entry E { get; } = e; public string Name => E.Name; public bool IsFolder => E.IsFolder; public bool IsFile => !E.IsFolder;
-    public string When { get; } = e.Changed.Date == DateTime.Today ? e.Changed.ToShortTimeString() : e.Changed.ToShortDateString();
+    public string When => E.Changed.Date == DateTime.Today ? E.Changed.ToShortTimeString() : E.Changed.ToShortDateString();   // asked each time: a line can outlive the day
     /// <summary>In search results: the folder it is in.</summary>
     public string Where { get; init; } = "";
     long _size = e.Size; public long Size { get => _size; set { if (_size == value) return; _size = value; Tell(nameof(SizeText)); } }
@@ -43,8 +43,12 @@ sealed class Row(Entry e) : INotifyPropertyChanged
         await Task.Delay(40); await Three.WaitAsync(); ImageSource? i = null; bool skip = !OnScreen;
         try { if (!skip) i = await Task.Run(() => (Peek.Away(E.Path) == false ? Icons.Preview(E.Path, 192) : null) ?? Icons.Get(E.Path, 96)); } finally { Three.Release(); }
         if (skip) { _bigAsked = false; return; }
-        _big = i; Tell(nameof(Big)); Kept.AddLast(this);
-        while (Kept.Count > 400 && Kept.First is { } old) { Kept.RemoveFirst(); if (old.Value.OnScreen) { Kept.AddLast(old.Value); break; } old.Value._big = null; old.Value._bigAsked = false; }   // thousands of photos would fill the memory
+        _big = i; Tell(nameof(Big)); Kept.AddLast(this); Free(400);
+    }
+    /// <summary>Forgets the oldest pictures nobody sees until only that many are left: thousands of photos would fill the memory.</summary>
+    internal static void Free(int most)
+    {
+        for (var n = Kept.First; n is not null && Kept.Count > most;) { var (r, next) = (n.Value, n.Next); if (!r.OnScreen) { Kept.Remove(n); r._big = null; r._bigAsked = false; } n = next; }
     }
     public override string ToString() => Name;   // what screen readers say
 }

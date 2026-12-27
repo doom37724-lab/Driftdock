@@ -11,7 +11,7 @@ sealed class Tiles : VirtualizingPanel, IScrollInfo
 {
     /// <summary>How big one icon with its name wants to be.</summary>
     public static Size Wish = new(116, 126);
-    Size _extent, _view; double _y; int _cols = 1;
+    Size _extent, _view; double _y; int _cols = 1; readonly HashSet<Row> _lit = [];
     public int Cols => _cols; public Size Cell => new(_view.Width / _cols, Wish.Height);
 
     protected override Size MeasureOverride(Size room)
@@ -24,7 +24,7 @@ sealed class Tiles : VirtualizingPanel, IScrollInfo
         for (int i = kids.Count - 1; i >= 0; i--)
         {
             var at = new GeneratorPosition(i, 0); int n = gen.IndexFromGeneratorPosition(at); if (n >= first && n <= last) continue;
-            if (((FrameworkElement)kids[i]).DataContext is Row gone) gone.OnScreen = false; gen.Remove(at, 1); RemoveInternalChildRange(i, 1);
+            if (((FrameworkElement)kids[i]).DataContext is Row gone) { gone.OnScreen = false; _lit.Remove(gone); } gen.Remove(at, 1); RemoveInternalChildRange(i, 1);
         }
         if (last >= first)
         {
@@ -32,7 +32,7 @@ sealed class Tiles : VirtualizingPanel, IScrollInfo
             using (gen.StartAt(from, GeneratorDirection.Forward, true))
                 for (int i = first; i <= last; i++, k++)
                 {
-                    if (ItemsControl.GetItemsOwner(this)!.Items[i] is Row r) r.OnScreen = true;
+                    if (ItemsControl.GetItemsOwner(this)!.Items[i] is Row r) { r.OnScreen = true; _lit.Add(r); }
                     var e = (UIElement)gen.GenerateNext(out bool made); if (made) { if (k >= kids.Count) AddInternalChild(e); else InsertInternalChild(k, e); gen.PrepareItemContainer(e); }
                     e.Measure(cell);
                 }
@@ -47,8 +47,11 @@ sealed class Tiles : VirtualizingPanel, IScrollInfo
     protected override void OnItemsChanged(object s, ItemsChangedEventArgs e)
     {
         if (e.Action is NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Replace or NotifyCollectionChangedAction.Move) RemoveInternalChildRange(e.Position.Index, e.ItemUICount);
+        else if (e.Action == NotifyCollectionChangedAction.Reset) Forget();
         base.OnItemsChanged(s, e); InvalidateMeasure();
     }
+    /// <summary>None of these can be seen any more. After another list came in, the icons that knew their lines are already gone, so the lines are remembered here.</summary>
+    public void Forget() { foreach (var r in _lit) r.OnScreen = false; _lit.Clear(); }
     protected override void BringIndexIntoView(int i) { double top = i / _cols * Wish.Height; if (top < _y) SetVerticalOffset(top); else if (top + Wish.Height > _y + _view.Height) SetVerticalOffset(top + Wish.Height - _view.Height); UpdateLayout(); }
     protected override bool ShouldItemsChangeAffectLayoutCore(bool local, ItemsChangedEventArgs e) => true;
 

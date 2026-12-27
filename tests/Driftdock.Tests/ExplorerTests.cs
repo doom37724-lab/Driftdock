@@ -13,6 +13,48 @@ using Microsoft.Win32;
 
 namespace Driftdock.Tests;
 
+/// <summary>A thread on a desktop of its own that nobody sees: the real mouse, moved by whoever is using this PC, would get in between.</summary>
+static class Alone
+{
+    delegate uint Go(nint p); static readonly List<Go> Kept = [];
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern nint CreateDesktopW(string name, nint a, nint b, int c, uint rights, nint d);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool SetThreadDesktop(nint d);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern nint CreateThread(nint a, nint stack, Go go, nint p, uint how, out uint id);
+    [DllImport("ole32.dll")] static extern int OleInitialize(nint none);
+    /// <param name="over">Called at the end, with what went wrong or null</param>
+    public static void Start(Action a, Action<Exception?> over)
+    {
+        Go go = _ =>
+        {
+            // the desktop comes first: a thread that already speaks with Windows' objects can't change it any more. That's why this isn't an ordinary thread.
+            Exception? bad = null; try { var d = CreateDesktopW("driftdock-test-" + Guid.NewGuid().ToString("N"), 0, 0, 0, 0x10000000, 0); if (d == 0 || !SetThreadDesktop(d)) throw new System.ComponentModel.Win32Exception(); Marshal.ThrowExceptionForHR(OleInitialize(0)); Thread.CurrentThread.IsBackground = true; a(); }
+            catch (Exception ex) { bad = ex; }
+            over(bad); return 0;
+        };
+        lock (Kept) Kept.Add(go); if (CreateThread(0, 0, go, 0, 0, out _) == 0) over(new System.ComponentModel.Win32Exception());
+    }
+}
+
+/// <summary>WPF allows one Application per process, so all tests with a file window share this one, on a thread of its own.</summary>
+static class OneApp
+{
+    static readonly Lazy<Dispatcher> Its = new(() =>
+    {
+        var ready = new TaskCompletionSource<Dispatcher>(); Alone.Start(() =>
+        {
+            _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown, Resources = new() { Source = new("pack://application:,,,/Driftdock;component/Ui/Styles.xaml") } }; Make.Colours(Scheme.Neutral);
+            ready.SetResult(Dispatcher.CurrentDispatcher); Dispatcher.Run();
+        }, ex => { if (ex is not null) ready.TrySetException(ex); }); return ready.Task.Result;
+    });
+    public static void Run(Action a)
+    {
+        Exception? bad = null; var op = Its.Value.InvokeAsync(() => { try { a(); } catch (Exception ex) { bad = ex; } }); Assert.Equal(DispatcherOperationStatus.Completed, op.Wait(TimeSpan.FromSeconds(60))); if (bad is not null) throw new Xunit.Sdk.XunitException(bad.ToString());
+    }
+    /// <summary>A file window far off the screen that never takes the focus.</summary>
+    public static FilesWindow Window(string folder) { var w = new FilesWindow(folder, null) { ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual, WindowState = WindowState.Normal, Left = -9000, Top = -9000, Width = 1700, Height = 720 }; w.Show(); return w; }
+}
+
+[Collection("files")]
 /// <summary>What the file window does the way File Explorer does it: the box, big icons, Windows' menu, and being the one that opens folders.</summary>
 public class ExplorerTests
 {
@@ -63,25 +105,11 @@ public class ExplorerTests
         finally { File.SetAttributes(Path.Combine(d, "c"), FileAttributes.Normal); File.SetAttributes(Path.Combine(d, "b"), FileAttributes.Normal); Directory.Delete(d, true); }
     }
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern nint CreateDesktopW(string name, nint a, nint b, int c, uint rights, nint d);
-    [DllImport("user32.dll", SetLastError = true)] static extern bool SetThreadDesktop(nint d);
-    /// <summary>Runs on a desktop of its own that nobody sees: the real mouse, moved by whoever is using this PC, would get in between.</summary>
     static void Screen(Action a)
     {
-        Exception? bad = null; Start go = _ =>
-        {
-            // the desktop comes first: a thread that already speaks with Windows' objects can't change it any more. That's why this isn't an ordinary thread.
-            var alone = CreateDesktopW("driftdock-test-" + Guid.NewGuid().ToString("N"), 0, 0, 0, 0x10000000, 0);
-            try { if (alone == 0 || !SetThreadDesktop(alone)) throw new System.ComponentModel.Win32Exception(); Marshal.ThrowExceptionForHR(OleInitialize(0)); SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext()); a(); }
-            catch (Exception ex) { bad = ex; } finally { Dispatcher.CurrentDispatcher.InvokeShutdown(); } return 0;
-        };
-        var t = CreateThread(0, 0, go, 0, 0, out _); uint done = WaitForSingleObject(t, 60000); GC.KeepAlive(go); Assert.Equal(0u, done); if (bad is not null) throw new Xunit.Sdk.XunitException(bad.ToString());
+        Exception? bad = null; using var done = new ManualResetEventSlim(); Alone.Start(() => { SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext()); try { a(); } finally { Dispatcher.CurrentDispatcher.InvokeShutdown(); } }, ex => { bad = ex; done.Set(); });
+        Assert.True(done.Wait(60000)); if (bad is not null) throw new Xunit.Sdk.XunitException(bad.ToString());
     }
-    [DllImport("user32.dll")] static extern nint SetActiveWindow(nint h);
-    delegate uint Start(nint p);
-    [DllImport("kernel32.dll")] static extern nint CreateThread(nint a, nint stack, Start go, nint p, uint how, out uint id);
-    [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(nint h, uint ms);
-    [DllImport("ole32.dll")] static extern int OleInitialize(nint none);
 
     [Fact] public void WindowsMenuWorks() => Screen(() =>
     {
@@ -100,7 +128,7 @@ public class ExplorerTests
     [DllImport("user32.dll")] static extern bool GetKeyboardState(byte[] k); [DllImport("user32.dll")] static extern bool SetKeyboardState(byte[] k);
     static readonly HashSet<int> Down = [];
     static void Key(int vk, bool down) { if (down) Down.Add(vk); else Down.Remove(vk); var k = new byte[256]; GetKeyboardState(k); k[vk] = (byte)(down ? 0x80 : 0); SetKeyboardState(k); }   // only for this thread, never for the PC
-    static void Pump(int ms = 0) { var until = DateTime.UtcNow.AddMilliseconds(ms); do { Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle); if (ms > 0) Thread.Sleep(5); } while (DateTime.UtcNow < until); }
+    internal static void Pump(int ms = 0) { var until = DateTime.UtcNow.AddMilliseconds(ms); do { Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle); if (ms > 0) Thread.Sleep(5); } while (DateTime.UtcNow < until); }
     static void Mouse(Window w, Point at, string what)
     {
         foreach (var k in Down.ToList()) Key(k, true);   // Windows puts the real keys back now and then
@@ -109,7 +137,7 @@ public class ExplorerTests
         var report = Activator.CreateInstance(core.GetType("System.Windows.Input.RawMouseInputReport")!, any, null, [InputMode.Foreground, Environment.TickCount, s, Enum.ToObject(kind, bits), (int)p.X, (int)p.Y, 0, IntPtr.Zero], null);
         var e = (InputEventArgs)Activator.CreateInstance(core.GetType("System.Windows.Input.InputReportEventArgs")!, any, null, [null, report], null)!; e.RoutedEvent = (RoutedEvent)typeof(InputManager).GetField("PreviewInputReportEvent", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!; InputManager.Current.ProcessInput(e);
     }
-    static T? Find<T>(DependencyObject o, Func<T, bool>? ok = null) where T : DependencyObject { for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); if (c is T t && (ok is null || ok(t))) return t; if (Find(c, ok) is { } d) return d; } return null; }
+    internal static T? Find<T>(DependencyObject o, Func<T, bool>? ok = null) where T : DependencyObject { for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); if (c is T t && (ok is null || ok(t))) return t; if (Find(c, ok) is { } d) return d; } return null; }
 
     /// <summary>A desktop nobody sees never lets a window keep the mouse, so a move outside the window is handed over here.</summary>
     static void Outside(Pane p)
@@ -118,11 +146,10 @@ public class ExplorerTests
         ((UIElement)typeof(Lasso).GetField("_on", any)!.GetValue(box)!).RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = System.Windows.Input.Mouse.PreviewMouseMoveEvent }); Pump();
     }
 
-    [Fact] public void ABoxChoosesFiles() => Screen(() =>
+    [Fact] public void ABoxChoosesFiles() => OneApp.Run(() =>
     {
         var d = Directory.CreateTempSubdirectory("driftdock-box-").FullName; for (int i = 1; i <= 60; i++) File.WriteAllText(Path.Combine(d, $"File {i}.txt"), "x");
-        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown, Resources = new() { Source = new("pack://application:,,,/Driftdock;component/Ui/Styles.xaml") } }; Make.Colours(Scheme.Neutral);
-        var w = new FilesWindow(d, null) { ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual, WindowState = WindowState.Normal, Left = -9000, Top = -9000, Width = 1700, Height = 720 }; w.Show(); w.Activate(); SetActiveWindow(new System.Windows.Interop.WindowInteropHelper(w).Handle);
+        var w = OneApp.Window(d);
         try
         {
             var p = w.Active; for (int i = 0; i < 200 && p.Rows.Count < 60; i++) Pump(20); Assert.Equal(60, p.Rows.Count); p.SortOn(SortBy.Name, false); Pump(200); var list = Find<ListBox>(p)!; string Now() => string.Join(",", p.Rows.Where(p.Chosen.Contains).Select(r => r.Name[5..^4]));
@@ -145,6 +172,6 @@ public class ExplorerTests
             p.Pick([p.Rows[59]]); list.ScrollIntoView(p.Rows[59]); Pump(100); Assert.NotNull(list.ItemContainerGenerator.ContainerFromIndex(59)); Assert.Null(list.ItemContainerGenerator.ContainerFromIndex(0));
             File.Delete(Path.Combine(d, "File 60.txt")); for (int i = 0; i < 200 && p.Rows.Count > 59; i++) Pump(20); Assert.Equal(59, p.Rows.Count); w.Zoom(-1); Pump(200); Assert.Null(Find<Tiles>(list)); Assert.Empty(p.Chosen);
         }
-        finally { Lasso.Held = e => e.LeftButton == MouseButtonState.Pressed; Key(1, false); Key(0xA2, false); w.Close(); Pump(100); app.Shutdown(); Directory.Delete(d, true); }
+        finally { Lasso.Held = e => e.LeftButton == MouseButtonState.Pressed; Key(1, false); Key(0xA2, false); w.Close(); Pump(100); Directory.Delete(d, true); }
     });
 }
