@@ -13,6 +13,26 @@ using Microsoft.Win32;
 
 namespace Driftdock.Tests;
 
+/// <summary>WPF allows one Application per process, so all tests with a file window share this one, on a thread of its own.</summary>
+static class OneApp
+{
+    static readonly Lazy<Dispatcher> Its = new(() =>
+    {
+        var ready = new TaskCompletionSource<Dispatcher>(); var t = new Thread(() =>
+        {
+            _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown, Resources = new() { Source = new("pack://application:,,,/Driftdock;component/Ui/Styles.xaml") } }; Make.Colours(Scheme.Neutral);
+            ready.SetResult(Dispatcher.CurrentDispatcher); Dispatcher.Run();
+        }) { IsBackground = true }; t.SetApartmentState(ApartmentState.STA); t.Start(); return ready.Task.Result;
+    });
+    public static void Run(Action a)
+    {
+        Exception? bad = null; var op = Its.Value.InvokeAsync(() => { try { a(); } catch (Exception ex) { bad = ex; } }); Assert.Equal(DispatcherOperationStatus.Completed, op.Wait(TimeSpan.FromSeconds(60))); if (bad is not null) throw new Xunit.Sdk.XunitException(bad.ToString());
+    }
+    /// <summary>A file window far off the screen that never takes the focus.</summary>
+    public static FilesWindow Window(string folder) { var w = new FilesWindow(folder, null) { ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual, WindowState = WindowState.Normal, Left = -9000, Top = -9000, Width = 1700, Height = 720 }; w.Show(); return w; }
+}
+
+[Collection("files")]
 /// <summary>What the file window does the way File Explorer does it: the box, big icons, Windows' menu, and being the one that opens folders.</summary>
 public class ExplorerTests
 {
@@ -82,7 +102,7 @@ public class ExplorerTests
 
     [DllImport("user32.dll")] static extern bool GetKeyboardState(byte[] k); [DllImport("user32.dll")] static extern bool SetKeyboardState(byte[] k);
     static void Key(int vk, bool down) { var k = new byte[256]; GetKeyboardState(k); k[vk] = (byte)(down ? 0x80 : 0); SetKeyboardState(k); }   // only for this thread, never for the PC
-    static void Pump(int ms = 0) { var until = DateTime.UtcNow.AddMilliseconds(ms); do { Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle); if (ms > 0) Thread.Sleep(5); } while (DateTime.UtcNow < until); }
+    internal static void Pump(int ms = 0) { var until = DateTime.UtcNow.AddMilliseconds(ms); do { Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle); if (ms > 0) Thread.Sleep(5); } while (DateTime.UtcNow < until); }
     static void Mouse(Window w, Point at, string what)
     {
         var s = PresentationSource.FromVisual(w)!; var p = s.CompositionTarget.TransformToDevice.Transform(at); var core = typeof(System.Windows.Input.Mouse).Assembly; var kind = core.GetType("System.Windows.Input.RawMouseActions")!; int bits = (int)Enum.Parse(kind, "AbsoluteMove") | (int)Enum.Parse(kind, "Activate") | (what == "" ? 0 : (int)Enum.Parse(kind, what));
@@ -90,13 +110,12 @@ public class ExplorerTests
         var report = Activator.CreateInstance(core.GetType("System.Windows.Input.RawMouseInputReport")!, any, null, [InputMode.Foreground, Environment.TickCount, s, Enum.ToObject(kind, bits), (int)p.X, (int)p.Y, 0, IntPtr.Zero], null);
         var e = (InputEventArgs)Activator.CreateInstance(core.GetType("System.Windows.Input.InputReportEventArgs")!, any, null, [null, report], null)!; e.RoutedEvent = (RoutedEvent)typeof(InputManager).GetField("PreviewInputReportEvent", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!; InputManager.Current.ProcessInput(e);
     }
-    static T? Find<T>(DependencyObject o, Func<T, bool>? ok = null) where T : DependencyObject { for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); if (c is T t && (ok is null || ok(t))) return t; if (Find(c, ok) is { } d) return d; } return null; }
+    internal static T? Find<T>(DependencyObject o, Func<T, bool>? ok = null) where T : DependencyObject { for (int i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) { var c = VisualTreeHelper.GetChild(o, i); if (c is T t && (ok is null || ok(t))) return t; if (Find(c, ok) is { } d) return d; } return null; }
 
-    [Fact] public void ABoxChoosesFiles() => Screen(() =>
+    [Fact] public void ABoxChoosesFiles() => OneApp.Run(() =>
     {
         var d = Directory.CreateTempSubdirectory("driftdock-box-").FullName; for (int i = 1; i <= 60; i++) File.WriteAllText(Path.Combine(d, $"File {i}.txt"), "x");
-        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown, Resources = new() { Source = new("pack://application:,,,/Driftdock;component/Ui/Styles.xaml") } }; Make.Colours(Scheme.Neutral);
-        var w = new FilesWindow(d, null) { ShowActivated = false, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual, WindowState = WindowState.Normal, Left = -9000, Top = -9000, Width = 1700, Height = 720 }; w.Show();
+        var w = OneApp.Window(d);
         try
         {
             var p = w.Active; for (int i = 0; i < 200 && p.Rows.Count < 60; i++) Pump(20); Assert.Equal(60, p.Rows.Count); p.SortOn(SortBy.Name, false); Pump(200); var list = Find<ListBox>(p)!; string Now() => string.Join(",", p.Rows.Where(p.Chosen.Contains).Select(r => r.Name[5..^4]));
@@ -119,6 +138,6 @@ public class ExplorerTests
             p.Pick([p.Rows[59]]); list.ScrollIntoView(p.Rows[59]); Pump(100); Assert.NotNull(list.ItemContainerGenerator.ContainerFromIndex(59)); Assert.Null(list.ItemContainerGenerator.ContainerFromIndex(0));
             File.Delete(Path.Combine(d, "File 60.txt")); for (int i = 0; i < 200 && p.Rows.Count > 59; i++) Pump(20); Assert.Equal(59, p.Rows.Count); w.Zoom(-1); Pump(200); Assert.Null(Find<Tiles>(list)); Assert.Empty(p.Chosen);
         }
-        finally { Key(1, false); Key(0xA2, false); w.Close(); Pump(100); app.Shutdown(); Directory.Delete(d, true); }
+        finally { Key(1, false); Key(0xA2, false); w.Close(); Pump(100); Directory.Delete(d, true); }
     });
 }

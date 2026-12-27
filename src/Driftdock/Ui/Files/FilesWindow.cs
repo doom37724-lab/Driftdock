@@ -67,16 +67,18 @@ sealed partial class FilesWindow : Window
 
         SourceInitialized += (_, _) =>
         {
-            _h = new WindowInteropHelper(this).Handle; HwndSource.FromHwnd(_h).AddHook((nint _, int m, nint wp, nint lp, ref bool done) => _shellMenu?.Message(m, wp, lp, ref done) ?? 0); HwndSource.FromHwnd(_h).CompositionTarget.BackgroundColor = Colors.Transparent;
+            _h = new WindowInteropHelper(this).Handle; HwndSource.FromHwnd(_h).AddHook((nint _, int m, nint wp, nint lp, ref bool done) => _shellMenu?.Message(m, wp, lp, ref done) ?? 0); HwndSource.FromHwnd(_h).AddHook(Asked); _awayEnd.Tick += (_, _) => Back(); HwndSource.FromHwnd(_h).CompositionTarget.BackgroundColor = Colors.Transparent;
             Native.SetWindowLongW(_h, Native.GWL_STYLE, Native.GetWindowLongW(_h, Native.GWL_STYLE) & ~0x80000);   // Windows would draw its own three buttons under ours
             int on = 1; Native.DwmSetWindowAttribute(_h, 20, ref on, 4);
             int none = unchecked((int)0xFFFFFFFE); Native.DwmSetWindowAttribute(_h, 35, ref none, 4);   // "colour on title bars" in Windows would paint a strip behind our top row
             int acrylic = 3; Native.DwmSetWindowAttribute(_h, 38, ref acrylic, 4);   // Windows' own blurred glass, for a normal window
         };
         // a maximized window hangs a little over the edge of the screen
-        StateChanged += (_, _) => { bool m = WindowState == WindowState.Maximized; _root.Margin = new(m ? 7 : 0); _max.Text = m ? "\uE923" : "\uE922"; };
+        StateChanged += (_, _) => { bool m = WindowState == WindowState.Maximized; _root.Margin = new(m ? 7 : 0); _max.Text = m ? "\uE923" : "\uE922"; Watching(); };
         SizeChanged += (_, _) => Fit(); PreviewKeyDown += Keys; Closing += (_, e) => { Remember(); if (_jobs > 0) { e.Cancel = _closing = true; Hide(); } }; Activated += (_, _) => LookAround();   // a copy that is still going is finished first, out of sight
-        Closed += (_, _) => { _find.Cancel(); foreach (var t in _tabs) { t.Left.Close(); t.Right.Close(); } _viewer?.Dispose(); Lists.Close(); };
+        Closed += (_, _) => { _awayEnd.Stop(); _find.Cancel(); foreach (var t in _tabs) { t.Left.Close(); t.Right.Close(); } _viewer?.Dispose(); Lists.Close(); };
+        // a drop nobody here took must not count as done: WPF would tell the other program its files were copied and moved
+        DragEventHandler no = (_, e) => { e.Effects = DragDropEffects.None; e.Handled = true; }; DragOver += no; Drop += no;
         PreviewMouseDown += (_, e) =>
         {
             if (_closeOver is not null) return;
@@ -111,7 +113,7 @@ sealed partial class FilesWindow : Window
     void Remember()
     {
         var b = RestoreBounds; if (b.IsEmpty) return;
-        (_state with { Pins = FilesState.Read().Pins, X = b.X, Y = b.Y, W = b.Width, H = b.Height, Max = WindowState == WindowState.Maximized, Two = Two, Left = _tab.Left.Folder, Right = _tab.Right.Folder.Length > 0 ? _tab.Right.Folder : _tab.Later }).Save();
+        FilesState.Change(_state, now => _state with { Pins = now.Pins, X = b.X, Y = b.Y, W = b.Width, H = b.Height, Max = WindowState == WindowState.Maximized, Two = Two, Left = _tab.Left.Folder, Right = _tab.Right.Folder.Length > 0 ? _tab.Right.Folder : _tab.Later });
     }
 
     public void Colours(Scheme s)
@@ -148,11 +150,18 @@ sealed partial class FilesWindow : Window
             bool on = t == _tab; var name = t.Active.Folder.Length > 0 ? Places.NameOf(t.Active.Folder) : ""; var n = Make.Text(name, 13, on ? "Ink" : "Soft"); n.MaxWidth = 130;
             var b = Make.Button(With("\uE8B7", n), name, () => { if (t != _tab) Use(t); }, false); b.Padding = new(12, 8, many ? 30 : 12, 8); b.IsTabStop = false; if (on) b.Background = Make.Brush("Hover");
             b.MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Middle) CloseTab(t); }; WindowChrome.SetIsHitTestVisibleInChrome(b, true);
-            b.AllowDrop = true; b.DragEnter += (_, _) => { if (t != _tab) Use(t); };   // a file dragged over a tab opens that tab
+            b.DragEnter += (_, _) => { if (t != _tab) Use(t); }; Goal(b, name, () => t.Active.Folder);   // a file dragged over a tab opens that tab, and can be let go right there
             var g = new Grid { Margin = new(0, 0, 4, 0) }; g.Children.Add(b);
             if (many) { var x = Tool("\uE8BB", "Close this tab (Ctrl+W)", () => CloseTab(t), 8, 22); x.Height = 22; x.Padding = new(2); x.HorizontalAlignment = HorizontalAlignment.Right; x.Margin = new(0, 0, 5, 0); g.Children.Add(x); }
             _heads.Children.Add(g);
         }
+    }
+    /// <summary>Files can be dropped on this button, and go to that folder.</summary>
+    void Goal(Button b, string name, Func<string> to)
+    {
+        b.AllowDrop = true; b.DragLeave += (_, _) => Say("");
+        b.DragOver += (_, e) => { var (files, move) = Pane.Plan(e, to()); e.Handled = true; e.Effects = files is null ? DragDropEffects.None : move ? DragDropEffects.Move : DragDropEffects.Copy; Say(files is null ? "" : $"{(move ? "Move" : "Copy")} to {name}"); };
+        b.Drop += (_, e) => { var path = to(); var (files, move) = Pane.Plan(e, path); e.Handled = true; e.Effects = files is null ? DragDropEffects.None : Take(files, path, move); };
     }
     void SetTwo(bool two)
     {
@@ -164,8 +173,9 @@ sealed partial class FilesWindow : Window
     {
         bool two = _tab.Two; _panes.ColumnDefinitions[1].Width = two ? Make.Star() : new(0); _tab.Right.Visibility = two ? Visibility.Visible : Visibility.Collapsed;
         _tab.Left.Margin = new(0, 0, two ? 5 : 0, 0); _tab.Right.Margin = new(5, 0, 0, 0); _twoText.Text = two ? "Two folders" : "One folder";
-        _tab.Left.Lit = two && Active == _tab.Left; _tab.Right.Lit = two && Active == _tab.Right;
+        _tab.Left.Lit = two && Active == _tab.Left; _tab.Right.Lit = two && Active == _tab.Right; Watching();
     }
+    void Watching() { bool up = WindowState != WindowState.Minimized; foreach (var t in _tabs) { t.Left.InView = up && t == _tab; t.Right.InView = up && t == _tab && t.Two; } }
     public void Activate(Pane p)
     {
         if (p == _tab.Active || p != _tab.Left && p != _tab.Right) return;
@@ -184,7 +194,7 @@ sealed partial class FilesWindow : Window
     /// <summary>Folders the person put in the list on the left. Kept at once: several file windows can be open.</summary>
     void Pin(string path, bool on)
     {
-        var s = FilesState.Read(); var l = s.Pins.Where(p => !FileWork.Same(p, path)).ToList(); if (on) l.Add(path); (s with { Pins = l }).Save(); _state = _state with { Pins = l }; Say(on ? $"{Places.NameOf(path)} is in the list on the left now." : $"{Places.NameOf(path)} is out of the list."); _looked = default; LookAround();
+        var l = FilesState.Change(_state, s => s with { Pins = [.. s.Pins.Where(p => !FileWork.Same(p, path)), .. on ? new[] { path } : []] }).Pins; _state = _state with { Pins = l }; Say(on ? $"{Places.NameOf(path)} is in the list on the left now." : $"{Places.NameOf(path)} is out of the list."); _looked = default; LookAround();
     }
 
     // ---- what the panes tell
@@ -204,7 +214,7 @@ sealed partial class FilesWindow : Window
     async void LookAround()
     {
         if (_looking || DateTime.UtcNow - _looked < TimeSpan.FromSeconds(3)) return; _looking = true;
-        try { (_places, _pins, _drives) = await Task.Run(() => (Places.All(), FilesState.Read().Pins.Where(Directory.Exists).ToList(), Places.Drives())); Side(); } finally { _looking = false; _looked = DateTime.UtcNow; }
+        try { (_places, _pins, _drives) = await Task.Run(() => (Places.All(), (FilesState.TryRead() ?? _state).Pins.Where(Directory.Exists).ToList(), Places.Drives())); Side(); } finally { _looking = false; _looked = DateTime.UtcNow; }
     }
     void Side()
     {
@@ -224,12 +234,9 @@ sealed partial class FilesWindow : Window
         }
         void Put(UIElement c, string name, string path, bool pinned = false)
         {
-            var b = Make.Button(c, name, () => { EndSearch(); Active.Go(path); Active.FocusList(); }, false); b.HorizontalContentAlignment = HorizontalAlignment.Stretch; b.Padding = new(10, 7, 10, 7); b.IsTabStop = false; b.AllowDrop = true;
+            var b = Make.Button(c, name, () => { EndSearch(); Active.Go(path); Active.FocusList(); }, false); b.HorizontalContentAlignment = HorizontalAlignment.Stretch; b.Padding = new(10, 7, 10, 7); b.IsTabStop = false; Goal(b, name, () => path);
             b.MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Middle) AddTab(path); };
-            b.DragOver += (_, e) => { var (files, move) = Pane.Plan(e, path); e.Handled = true; e.Effects = files is null ? DragDropEffects.None : move ? DragDropEffects.Move : DragDropEffects.Copy; Say(files is null ? "" : $"{(move ? "Move" : "Copy")} to {name}"); };
             b.MouseRightButtonUp += (_, e) => { e.Handled = true; var m = new ContextMenu(); m.Items.Add(Make.Item("Open in a new tab", () => AddTab(path))); if (pinned) m.Items.Add(Make.Item("Take out of this list", () => Pin(path, false))); m.Items.Add(Make.Item("Properties", () => Shell.Properties(path, _h))); m.IsOpen = true; };
-            b.DragLeave += (_, _) => Say("");
-            b.Drop += (_, e) => { var (files, move) = Pane.Plan(e, path); e.Handled = true; e.Effects = files is null ? DragDropEffects.None : Take(files, path, move); };
             _side.Children.Add(b);
         }
     }

@@ -6,7 +6,8 @@ namespace Driftdock.Files;
 public enum Did { Moved, Renamed, Deleted }
 /// <summary>One thing that can be taken back: where it was, and where it is now (for a delete: its place in the Recycle Bin).</summary>
 public sealed record Step(Did What, string From, string To);
-public sealed record Outcome(bool Finished, List<Step> Steps, List<string> Made);
+/// <param name="Gone">How many things were deleted for good, also when the job was stopped halfway</param>
+public sealed record Outcome(bool Finished, List<Step> Steps, List<string> Made, int Gone = 0);
 
 /// <summary>
 /// Copy, move, rename and delete, all done by Windows' own file engine (the one File Explorer uses). It shows the normal
@@ -52,13 +53,16 @@ public static class FileWork
     /// <summary>For tests: answers Yes to "put these folders together?".</summary>
     internal static bool SayYes;
 
+    /// <summary>For tests: deletes for good, as on a drive without a Recycle Bin.</summary>
+    internal static bool ForGood;
+
     /// <summary>
     /// Writes down what really happened to each item, which can differ from what was asked (skipped, renamed, put together).
     /// Windows can report a folder and then everything in it before the folder is done, so the places are kept on a stack.
     /// </summary>
     sealed class Notes : ISink
     {
-        readonly List<Step> _steps = []; public readonly List<string> Made = []; readonly Stack<(string from, string? there)> _now = new();
+        readonly List<Step> _steps = []; public readonly List<string> Made = []; public int Gone; readonly Stack<(string from, string? there)> _now = new();
         const int PutTogether = 0x270006;   // what Windows answers when a rename joined two folders, also for the folders inside them
         static string Path(IShellItem i) { if (i.GetDisplayName(0x80058000, out var p) != 0) return ""; try { return Marshal.PtrToStringUni(p) ?? ""; } finally { Marshal.FreeCoTaskMem(p); } }
 
@@ -79,7 +83,12 @@ public static class FileWork
             return Before(i, Directory.Exists(from) && Directory.Exists(target) && !Same(from, target) ? target : null);
         }
         public int PostRenameItem(uint f, IShellItem i, nint n, int hr, IShellItem? made) => After(Did.Renamed, hr, made);
-        public int PreDeleteItem(uint f, IShellItem i) => Before(i); public int PostDeleteItem(uint f, IShellItem i, int hr, IShellItem? made) => After(Did.Deleted, hr, made);
+        public int PreDeleteItem(uint f, IShellItem i) => Before(i);
+        public int PostDeleteItem(uint f, IShellItem i, int hr, IShellItem? made)
+        {
+            // Windows also says yes to a folder before what is in it is gone, so only what really isn't there any more counts
+            if (hr >= 0 && made is null && _now.TryPeek(out var was) && was.from.Length > 0 && !Exists(was.from)) Gone++; return After(Did.Deleted, hr, made);
+        }
         public int PreMoveItem(uint f, IShellItem i, IShellItem to, nint n)
         {
             var from = Path(i); var name = n == 0 ? "" : Marshal.PtrToStringUni(n) ?? ""; var target = System.IO.Path.Combine(Path(to), name.Length > 0 ? name : System.IO.Path.GetFileName(from));
@@ -115,9 +124,9 @@ public static class FileWork
             {
                 var op = (IFileOperation)new Engine(); if (owner != 0) op.SetOwnerWindow(owner);
                 op.SetOperationFlags(flags | (NoWindows ? Silent : 0) | (SayYes ? NoAsk : 0)); op.Advise(notes); fill(op);
-                int hr = op.PerformOperations(); done.SetResult(new(hr >= 0 && !op.GetAnyOperationsAborted(), notes.Steps(), notes.Made));
+                int hr = op.PerformOperations(); done.SetResult(new(hr >= 0 && !op.GetAnyOperationsAborted(), notes.Steps(), notes.Made, notes.Gone));
             }
-            catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException or ArgumentException or InvalidCastException) { Sys.Log.Write("A file job stopped", ex); done.SetResult(new(false, notes.Steps(), notes.Made)); }
+            catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException or ArgumentException or InvalidCastException) { Sys.Log.Write("A file job stopped", ex); done.SetResult(new(false, notes.Steps(), notes.Made, notes.Gone)); }
             catch (Exception ex) { done.SetException(ex); }
         }) { IsBackground = false };   // quitting Driftdock halfway lets a copy finish
         t.SetApartmentState(ApartmentState.STA); t.Start(); return done.Task;
@@ -130,7 +139,7 @@ public static class FileWork
         Run(owner, AllowUndo | NoMkdirAsk, op => { var d = Item(to); foreach (var w in what.Where(w => !Same(Path.GetDirectoryName(w), to))) op.MoveItem(Item(w), d, null, null); });
 
     public static Task<Outcome> Rename(string what, string name, nint owner) => Run(owner, AllowUndo, op => op.RenameItem(Item(what), name, null));
-    public static Task<Outcome> Delete(IReadOnlyList<string> what, nint owner) => Run(owner, AllowUndo | Recycle | NoAsk | WarnForGood, op => { foreach (var w in Outer(what)) op.DeleteItem(Item(w), null); });
+    public static Task<Outcome> Delete(IReadOnlyList<string> what, nint owner) => Run(owner, ForGood ? NoAsk : AllowUndo | Recycle | NoAsk | WarnForGood, op => { foreach (var w in Outer(what)) op.DeleteItem(Item(w), null); });
     /// <summary>Leaves out what is inside another thing on the list: it goes, and comes back, with that folder.</summary>
     internal static List<string> Outer(IReadOnlyList<string> what)
     {

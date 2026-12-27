@@ -70,6 +70,18 @@ public class FileWorkTests : IDisposable
         Assert.Equal(2, r.Steps.Count); Assert.All(r.Steps, s => Assert.Contains("$Recycle.Bin", s.To, StringComparison.OrdinalIgnoreCase));
         Assert.True(await FileWork.Undo(r.Steps, 0)); Assert.Equal("1", File.ReadAllText(A + "\\one.txt")); Assert.Equal("d", File.ReadAllText(A + "\\sub\\deep.txt")); Assert.All(r.Steps, s => Assert.False(File.Exists(s.To)));
     }
+    [Fact] public async Task DeletedForGoodIsCountedAlsoWhenItStopsHalfway()
+    {
+        Assert.Equal(0, (await FileWork.Delete([A + "\\two.txt"], 0)).Gone); FileWork.ForGood = true;   // in the Recycle Bin isn't gone
+        try
+        {
+            Outcome r; using (new FileStream(A + "\\sub\\zz.txt", FileMode.Create, FileAccess.ReadWrite, FileShare.None)) r = await FileWork.Delete([A + "\\sub"], 0);
+            Assert.False(r.Finished); Assert.Empty(r.Steps); Assert.Empty(r.Made); Assert.False(File.Exists(A + "\\sub\\deep.txt")); Assert.True(File.Exists(A + "\\sub\\zz.txt")); Assert.Equal(1, r.Gone);   // the folder itself is still there
+            using (new FileStream(A + "\\sub\\zz.txt", FileMode.Open, FileAccess.ReadWrite, FileShare.None)) r = await FileWork.Delete([A + "\\sub"], 0); Assert.False(r.Finished); Assert.Equal(0, r.Gone);   // nothing was lost
+            r = await FileWork.Delete([A + "\\sub"], 0); Assert.True(r.Finished); Assert.True(r.Gone > 0); Assert.False(Directory.Exists(A + "\\sub"));
+        }
+        finally { FileWork.ForGood = false; }
+    }
     [Fact] public async Task RestoreNeverReplacesANewerFile()
     {
         var r = await FileWork.Delete([A + "\\one.txt"], 0); File.WriteAllText(A + "\\one.txt", "newer");

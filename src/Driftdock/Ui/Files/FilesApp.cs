@@ -17,10 +17,22 @@ sealed record FilesState
     public string? Left { get; init; } public string? Right { get; init; }
     static string FileName => Path.Combine(Store.Folder, "files.json");
     static readonly JsonSerializerOptions Json = new() { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
-    public static FilesState Read()
+    public static FilesState Read() => TryRead() ?? new();
+    /// <returns>Null when there is a file but it can't be read, so nobody takes that for "nothing kept". Another file window may be replacing it just now, so it is tried a few times.</returns>
+    public static FilesState? TryRead()
     {
-        try { return File.Exists(FileName) ? JsonSerializer.Deserialize<FilesState>(File.ReadAllText(FileName), Json) is { } s ? s with { Pins = s.Pins ?? [], Icons = Math.Clamp(s.Icons, 0, 2) } : new() : new(); }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return new(); }
+        for (int i = 0; ; i++)
+            try { return JsonSerializer.Deserialize<FilesState>(File.ReadAllText(FileName), Json) is { } s ? s with { Pins = s.Pins ?? [], Icons = Math.Clamp(s.Icons, 0, 2) } : null; }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return new(); }
+            catch (JsonException) { return null; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { if (i == 4) return null; Thread.Sleep(20); }
+    }
+    /// <summary>Reads, changes and saves in one go: file windows that close together would otherwise write over each other.</summary>
+    /// <param name="had">What to start from when the file can't be read</param>
+    public static FilesState Change(FilesState had, Func<FilesState, FilesState> how)
+    {
+        using var one = new Mutex(false, FilesApp.Tag + ".State"); bool mine; try { mine = one.WaitOne(1000); } catch (AbandonedMutexException) { mine = true; }
+        try { var s = how(TryRead() ?? had); s.Save(); return s; } finally { if (mine) one.ReleaseMutex(); }
     }
     public void Save()
     {
@@ -32,7 +44,7 @@ sealed record FilesState
 /// <summary>The file window's own program (DriftdockFiles.exe). Uses the same settings and colours as the dock, but only reads them.</summary>
 public sealed class FilesApp : Application
 {
-    static string Tag => @"Local\Driftdock.Files" + (App.Test ? ".Test" : "");
+    internal static string Tag => @"Local\Driftdock.Files" + (App.Test ? ".Test" : "");
     Scheme _scheme = Scheme.Neutral; DateTime _at; FileSystemWatcher? _eye; bool _busy; FilesWindow? _win; readonly string? _start;
 
     FilesApp(string? start)
@@ -45,12 +57,21 @@ public sealed class FilesApp : Application
     {
         using var here = new Mutex(false, Tag);   // the installer waits until no file window is left
         using var quit = new EventWaitHandle(false, EventResetMode.ManualReset, Tag + ".Quit"); if (quit.WaitOne(0)) return;
-        var what = args.FirstOrDefault(a => !a.StartsWith("--")) is { } a ? Clean(a) : null;
+        var what = args.FirstOrDefault(a => !a.StartsWith("--")) is { } a ? Settle(Clean(a)) : Settle(null);
         // something Windows can open but that is no folder on a disk: File Explorer knows what to do with it
         if (what is { Length: > 0 } && !Directory.Exists(what) && !File.Exists(what)) { try { System.Diagnostics.Process.Start("explorer.exe", $"\"{what}\"")?.Dispose(); } catch (System.ComponentModel.Win32Exception) { } return; }
         var app = new FilesApp(what);
         var end = ThreadPool.RegisterWaitForSingleObject(quit, (_, _) => app.Dispatcher.BeginInvoke(() => app._win?.Close()), null, -1, true);
         app.Run(); end.Unregister(null);
+    }
+    /// <summary>Leaves the folder it was started in, usually the one File Explorer showed: a program's own folder can't be renamed, and its USB drive not ejected.</summary>
+    /// <returns>The same file or folder, with its whole path</returns>
+    internal static string? Settle(string? what)
+    {
+        if (what is { Length: > 0 } && (Directory.Exists(what) || File.Exists(what))) what = Path.GetFullPath(what);
+        // not Driftdock's own folder: what is opened from here may inherit this one, and would then be in the way of an uninstall
+        try { Environment.CurrentDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Windows); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
+        return what;
     }
     /// <summary>Windows hands over a drive as "C:\", and the last \" of that arrives as a quote mark.</summary>
     internal static string Clean(string a) { a = a.Trim().Trim('"'); return a.Length == 2 && a[1] == ':' ? a + "\\" : a; }
