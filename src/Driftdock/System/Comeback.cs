@@ -18,6 +18,22 @@ static class Comeback
     /// <summary>Raised by a guard once it watches that Driftdock. The guard that opened it can then go.</summary>
     public static EventWaitHandle Watched(int id) => new(false, EventResetMode.ManualReset, $@"Local\Driftdock.Watched.{id}");
 
+    /// <summary>The number Driftdock leaves behind when Windows signs out or shuts down. The flag stays down then: another program can still stop that.</summary>
+    public const int Ending = 0x5E0FF;
+
+    /// <summary>There only while a guard waits to see whether the shutdown goes on. Raised by --quit and by a Driftdock somebody opened: both mean that guard has nothing left to do.</summary>
+    static string Waits => @"Local\Driftdock.Waits" + (Environment.GetEnvironmentVariable("DRIFTDOCK_DATA") is { Length: > 0 } ? ".Test" : "");
+    public static EventWaitHandle Waiting() => new(false, EventResetMode.ManualReset, Waits);
+    public static void LetGo() { if (EventWaitHandle.TryOpenExisting(Waits, out var w)) { w.Set(); w.Dispose(); } }
+
+    /// <summary>True once Windows hasn't been signing out for a while without a break, so somebody stopped it. In a real one Windows ends the guard while it waits here.</summary>
+    public static bool CalledOff(Func<bool> signingOut, WaitHandle letGo, TimeSpan calm)
+    {
+        var t = System.Diagnostics.Stopwatch.StartNew();
+        while (t.Elapsed < calm) { if (letGo.WaitOne(100)) return false; if (signingOut()) t.Restart(); }
+        return !letGo.WaitOne(0);
+    }
+
     /// <summary>The number to give the next one, or null when Driftdock should stay closed.</summary>
     public static int? Next(bool onPurpose, bool signingOut, TimeSpan ran, int times)
     {

@@ -43,6 +43,7 @@ sealed class App : Application
         using var open = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\" + Tag + ".Open");
         using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\" + Tag + ".Quit");
         bool leave = args.Contains("--quit"); if (leave) FilesApp.CloseAll();   // the installer asks this before it replaces the files
+        if (first || leave) Comeback.LetGo();   // a guard that waits to see whether a shutdown goes on
         if (!first || leave)
         {
             if (!leave && args.Contains(Comeback.Word)) return;   // someone opened Driftdock before the guard did: nothing to do
@@ -73,7 +74,7 @@ sealed class App : Application
         if (!Quiet) SetHotkey(Store.Now.HotkeyMods, Store.Now.HotkeyKey);
         if (Demo) { Media.Pretend(); foreach (var t in new[] { "https://github.com/doom37724-lab/Driftdock", "Pick up bread, milk and a birthday card", "#F05C62" }) Clips.Add(new(t, null, null, DateTime.Now)); }
         Links.Changed += () => Dispatcher.BeginInvoke(() => _dock?.Minute());
-        Weather.Changed += () => _dock?.Sky(); PinFiles(); Apply(); Store.Changed += Apply; Links.Start(); if (!Demo) Media.Start(); Colours();
+        Weather.Changed += () => _dock?.Sky(); ForgetNews(); PinFiles(); Apply(); Store.Changed += Apply; Links.Start(); if (!Demo) Media.Start(); Colours();
         _ = Search.LoadApps().ContinueWith(_ => Dispatcher.BeginInvoke(Soon));   // gives the dock its app names
         _onEvent = (_, ev, h, obj, child, _, _) =>
         {
@@ -85,7 +86,7 @@ sealed class App : Application
         foreach (var (a, b) in new (uint, uint)[] { (3, 3), (0x16, 0x17), (0x8001, 0x8003), (0x8017, 0x8018) }) _hooks.Add(Native.SetWinEventHook(a, b, 0, _onEvent, 0, 0, 2));
         _tidy.Tick += (_, _) => { _tidy.Stop(); if (!Pill.IsOpen && _start is not { IsOpen: true }) GC.Collect(2, GCCollectionMode.Aggressive, true, true); };
         _soon.Tick += (_, _) => { _soon.Stop(); ReadApps(); }; _tick.Tick += (_, _) => Second(); _tick.Start();
-        SystemEvents.UserPreferenceChanged += Preference;
+        SystemEvents.UserPreferenceChanged += Preference; _late.Tick += (_, _) => { _late.Stop(); LookAgain(); };
         if (Test && Environment.GetEnvironmentVariable("DRIFTDOCK_PICTURES") is { Length: > 0 } folder) { _draw.Tick += (_, _) => Draw(folder); _draw.Start(); }
     }
 
@@ -103,16 +104,21 @@ sealed class App : Application
         }
     }
 
-    void Preference(object s, UserPreferenceChangedEventArgs e) { if (e.Category is UserPreferenceCategory.Desktop or UserPreferenceCategory.General or UserPreferenceCategory.Color) Dispatcher.BeginInvoke(() => { if (DateTime.UtcNow - _coloursAt > TimeSpan.FromSeconds(3)) { if (Store.Now.Colours == Driftdock.Sys.Look.Wallpaper) Follow(true); else Colours(); } }); }
+    void Preference(object s, UserPreferenceChangedEventArgs e) { if (e.Category is UserPreferenceCategory.Desktop or UserPreferenceCategory.General or UserPreferenceCategory.Color) Dispatcher.BeginInvoke(() => { if (DateTime.UtcNow - _coloursAt > TimeSpan.FromSeconds(3)) LookAgain(); else if (!_late.IsEnabled) _late.Start(); }); }
+    void LookAgain() { if (Store.Now.Colours == Driftdock.Sys.Look.Wallpaper) Follow(true); else Colours(); }
+    /// <summary>One more look after a sign that came too soon after the last one, so the last change is never missed.</summary>
+    readonly DispatcherTimer _late = new(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(2) };
 
-    static EventWaitHandle? _leaving; int _back; string _why = "it closed itself";
+    static EventWaitHandle? _leaving; int _back; string _why = "it closed itself"; bool _ending;
     /// <summary>Closes Driftdock on purpose. The guard then leaves it closed.</summary>
     public void Leave(string why) { _why = why; _leaving?.Set(); Shutdown(); }
-    protected override void OnSessionEnding(SessionEndingCancelEventArgs e) { _why = "Windows was signing out or shutting down"; base.OnSessionEnding(e); }
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e) { _ending = true; _why = "Windows was signing out or shutting down"; base.OnSessionEnding(e); }
 
     protected override void OnExit(ExitEventArgs e)
     {
-        _leaving?.Set(); Log.Closed($"Driftdock closed: {_why}.");
+        // another program can still stop a shutdown: this number asks the guard to wait and see, and open Driftdock again then
+        if (_ending) e.ApplicationExitCode = Comeback.Ending; else _leaving?.Set();
+        Log.Closed($"Driftdock closed: {_why}.");
         _tick.Stop(); SystemEvents.UserPreferenceChanged -= Preference;
         foreach (var h in _hooks) Native.UnhookWinEvent(h);
         if (!Quiet) Taskbar.Show();   // and the guard does it again
@@ -254,9 +260,10 @@ sealed class App : Application
             Native.GetCursorPos(out var p);   // stay while the mouse is down there or one of its menus is open
             if (p.Y < Native.GetSystemMetrics(1) - 420 || Native.Class(Native.GetForegroundWindow()) is not ("Shell_TrayWnd" or "TopLevelWindowForOverflowXamlIsland" or "XamlExplorerHostIslandWindow") && p.Y < Native.GetSystemMetrics(1) - 60) _peek = false;
         }
+        if (Store.Again()) { ForgetNews(); if (!Quiet) SetHotkey(Store.Now.HotkeyMods, Store.Now.HotkeyKey); Soon(); }
         Look(); Pill.Dance(); if (_front != Front.FullScreen) WeatherSoon(); if (++_seconds % 3 == 0) KeepList(); if (_seconds is 6 or 20 && Store.Now is { OwnStart: true, DockOn: true }) { MakeStart(); _start!.Warm(); }   // ready before it is first needed
         var n = DateTime.Now;
-        if (n.Minute != _minute) { _minute = n.Minute; Pill.Words(); _dock?.Minute(); DailyCheck(); }
+        if (n.Minute != _minute) { _minute = n.Minute; Pill.Words(); _dock?.Minute(); DailyCheck(); if (_front != Front.FullScreen && Links.Bluetooth.On == true) Links.Read(); }   // nothing tells when a headset connects
         if (Pill.Shown && Store.Now.Colours == Driftdock.Sys.Look.Wallpaper) { var m = Wallpaper.Mark(); if (m != _mark) { bool first = _mark == 0; _mark = m; if (!first) Follow(true); } else if (DateTime.UtcNow - _coloursAt > TimeSpan.FromSeconds(20)) Follow(false); }
         if (Store.Now.Reminders.Count > 0 && Store.Now.Reminders.Where(r => r.Due <= n).MinBy(r => r.Due) is { } due) Pill.Say(due);
     }
@@ -328,8 +335,8 @@ sealed class App : Application
         foreach (var when in swapped ? Follower.Swap : Follower.Check)
         {
             _coloursAt = DateTime.UtcNow; await Task.Delay(when - at); at = when; if (turn != _follow || Store.Now.Colours != s.Colours || !Pill.Shown) return;
-            Scheme got; try { got = await Task.Run(() => Wallpaper.Read(s)); } catch (Exception ex) when (ex is ExternalException) { Log.Write("Could not read the wallpaper colours", ex); return; }
-            if (turn != _follow || Store.Now.Colours != s.Colours) return; if (_follower.Offer(_scheme, got, swapped ? 2 : 3)) Wear(got); if (!swapped && !_follower.Doubts) return;
+            Scheme? saw; bool black; try { (saw, black) = await Task.Run(() => (Wallpaper.See(s, out var b), b)); } catch (Exception ex) when (ex is ExternalException) { Log.Write("Could not read the wallpaper colours", ex); return; }
+            if (turn != _follow || Store.Now.Colours != s.Colours) return; if (saw is not { } got) continue; if (_follower.Offer(_scheme, got, black ? 5 : swapped ? 2 : 3)) Wear(got); if (!swapped && !_follower.Doubts) return;
         }
     }
 
@@ -373,10 +380,19 @@ sealed class App : Application
     }
 
     public void OpenSettings() { if (_settings is null) { _settings = new(this); _settings.Closed += (_, _) => _settings = null; _settings.ShowActivated = !Quiet; _settings.Show(); } if (!Quiet) _settings.Activate(); }
-    public async Task<(UpdateAnswer, Release?)> CheckForUpdate() { var r = await Updates.Ask(Updates.Mine); NewVersion = r.Item2; Store.Set(s => s with { LastUpdateCheck = DateTime.UtcNow }); return r; }
+    public async Task<(UpdateAnswer, Release?)> CheckForUpdate() { var r = await Updates.Ask(Updates.Mine); NewVersion = r.Item2; if (r.Item1 != UpdateAnswer.NoAnswer) Store.Set(s => s with { LastUpdateCheck = DateTime.UtcNow }); return r; }
+    long _askAfter;   // right after the PC starts there is often no internet yet: then ask again in half an hour, not tomorrow
     async void DailyCheck()
     {
-        if (!Store.Now.DailyUpdateCheck || Quiet || Store.Now.LastUpdateCheck is { } l && Math.Abs((DateTime.UtcNow - l).TotalHours) < 24) return;
-        if ((await CheckForUpdate()).Item2 is { } r && Store.Now.Reminders.All(x => !x.Text.StartsWith("Driftdock "))) AddReminder($"Driftdock {r.Version} is out: open Settings to update", DateTime.Now);
+        if (!Store.Now.DailyUpdateCheck || Quiet || Environment.TickCount64 < _askAfter || Store.Now.LastUpdateCheck is { } l && Math.Abs((DateTime.UtcNow - l).TotalHours) < 24) return;
+        _askAfter = Environment.TickCount64 + 30 * 60_000;
+        if ((await CheckForUpdate()).Item2 is not { } r || Store.Now.Reminders.Exists(x => Updates.Noted(x.Text) >= r.Version)) return;
+        ForgetNews(r.Version); AddReminder(Updates.Note(r.Version), DateTime.Now);
+    }
+    /// <summary>Takes away reminders about versions that are no news any more.</summary>
+    void ForgetNews(Version? upTo = null)
+    {
+        bool Old(Reminder x) => Updates.Noted(x.Text) is { } v && v <= (upTo ?? Updates.Mine);
+        if (Store.Now.Reminders.Exists(Old)) Store.Set(s => s with { Reminders = s.Reminders.Where(x => !Old(x)).ToList() });
     }
 }
