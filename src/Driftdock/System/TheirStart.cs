@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 
 namespace Driftdock.Sys;
 
@@ -30,6 +31,16 @@ static class TheirStart
     }
     /// <summary>While one of these is in front, the Windows key belongs to Windows: it closes them.</summary>
     public static bool KeyIsTheirs(nint h) => Panel(h) is "StartMenuExperienceHost" or "SearchHost";
+
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(nint p, uint access, out nint token);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(nint token, int what, out int value, int size, out int needed);
+    /// <summary>The program behind it runs as administrator (or doesn't let us ask) and we don't. Windows then drops every key we send there, so ours couldn't take the keyboard.</summary>
+    public static bool OutOfReach(nint h) { if (h == 0) return false; Native.GetWindowThreadProcessId(h, out var pid); return pid != 0 && OutOfReach(pid); }
+    internal static bool OutOfReach(uint pid)
+    {
+        if (Environment.IsPrivilegedProcess) return false; var p = Native.OpenProcess(0x1000, false, pid); if (p == 0) return true;
+        try { if (!OpenProcessToken(p, 8, out var t)) return true; try { return !GetTokenInformation(t, 20, out var high, 4, out _) || high != 0; } finally { Native.CloseHandle(t); } } finally { Native.CloseHandle(p); }
+    }
 
     /// <param name="before">It was in front already, the last time we looked</param>
     /// <param name="peek">The owner asked for the real taskbar, so its Start button may do what it always does</param>

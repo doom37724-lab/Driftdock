@@ -130,6 +130,7 @@ public class WinKeyTests
     [Fact] public void EReleasedLast() => Assert.Equal("-+E8 held+9D - held - -", Play(true, true, (Win, false), (E, false), (Win, true), (E, true), (E, false), (E, true)));
     [Fact] public void WithShiftItIsLeftAlone() { var k = new WinKey.Keys { Start = true, Folders = true }; k.Next(Win, false, 100, false); Assert.Equal((false, (byte)0, (byte)0), k.Next(E, false, 140, true)); }
     [Fact] public void AfterALockedScreenEIsTyped() { var k = new WinKey.Keys { Start = true, Folders = true }; k.Next(Win, false, 100, false); Assert.False(k.Next(E, false, 60_000, false).hold); }
+    [Fact] public void AfterAMissedReleaseEIsTyped() { var k = new WinKey.Keys { Start = true, Folders = true }; k.Next(Win, false, 100, false); Assert.Equal((false, (byte)0, (byte)0), k.Next(E, false, 1100, false, false)); Assert.False(k.Next(E, true, 1140, false, false).hold); Assert.False(k.Next(E, false, 1200, false, true).hold); }
     [Fact] public void ChangedHalfwayDoesNotOpenBoth() { var k = new WinKey.Keys { Folders = true }; k.Next(Win, false, 100, false); k.Start = true; Assert.Equal((false, (byte)0, (byte)0), k.Next(Win, true, 140, false)); }
 }
 
@@ -145,6 +146,12 @@ public class TheirStartTests
     public void WhatToDo(bool now, bool before, bool wanted, bool peek, bool justClosed, string what) => Assert.Equal(what, TheirStart.What(now, before, wanted, peek, justClosed).ToString());
     [Theory] [InlineData("StartMenuExperienceHost", false, true)] [InlineData("SearchHost", true, true)] [InlineData("SearchHost", false, false)] [InlineData("ShellExperienceHost", true, false)] [InlineData("", true, false)]
     public void StartHasSearchInFront(string panel, bool startShown, bool want) => Assert.Equal(want, TheirStart.IsStart(panel, startShown));
+    [Fact] public void ProgramsOfAnAdministratorAreOutOfReach()
+    {
+        if (Environment.IsPrivilegedProcess) return; Assert.False(TheirStart.OutOfReach((uint)Environment.ProcessId)); Assert.False(TheirStart.OutOfReach((nint)0));
+        foreach (var p in System.Diagnostics.Process.GetProcessesByName("winlogon")) Assert.True(TheirStart.OutOfReach((uint)p.Id));
+        if (Native.GetShellWindow() is var h and not 0) Assert.False(TheirStart.OutOfReach(h));
+    }
     [Fact] public void OtherWindowsAreNotIt() { Assert.False(TheirStart.Is(0)); Assert.False(TheirStart.KeyIsTheirs(Native.GetShellWindow())); }
 }
 

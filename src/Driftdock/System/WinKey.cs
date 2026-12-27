@@ -56,12 +56,14 @@ static class WinKey
     {
         if (code == 0 && ((k.Flags & 0x10) == 0 || k.Extra == Practice))   // keys sent by programs don't count
         {
-            var (hold, a, b) = Now.Next(k.Code, msg is 0x101 or 0x105, k.Time, k.Code == Keys.E && Others()); if (a != 0) Send(a); if (b != 0) Send(b);
+            var (hold, a, b) = Now.Next(k.Code, msg is 0x101 or 0x105, k.Time, k.Code == Keys.E && Others(), k.Code != Keys.E || Held); if (a != 0) Send(a); if (b != 0) Send(b);
             if (hold) return 1;
         }
         return CallNextHookEx(0, code, msg, ref k);
     }
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
+    /// <summary>A Windows key is down right now, asked from Windows itself.</summary>
+    public static bool Held => GetAsyncKeyState(0x5B) < 0 || GetAsyncKeyState(0x5C) < 0;
     static bool Others() => GetAsyncKeyState(0x10) < 0 || GetAsyncKeyState(0x11) < 0 || GetAsyncKeyState(0x12) < 0;
 
     /// <summary>What to do with each key, apart from Windows so it can be tested.</summary>
@@ -70,8 +72,9 @@ static class WinKey
         public const uint E = 0x45; public volatile bool Start, Folders; bool _down, _alone, _masked, _held; uint _last;
         public void Clear() => _down = _alone = _masked = _held = false;
         /// <param name="others">Ctrl, Shift or Alt is down too</param>
+        /// <param name="really">Windows says too that the Windows key is down. Its release is missed when it happens above an administrator's window or on the lock screen, and then a typed E must stay an E</param>
         /// <returns>Whether Windows must not get this key, and the signals to send</returns>
-        public (bool hold, byte a, byte b) Next(uint key, bool up, uint time, bool others)
+        public (bool hold, byte a, byte b) Next(uint key, bool up, uint time, bool others, bool really = true)
         {
             if (key is 0x5B or 0x5C)
             {
@@ -82,6 +85,7 @@ static class WinKey
             }
             if (key == E && _held) { if (up) _held = false; return (true, 0, 0); }   // Windows never saw it go down, so it doesn't see the rest either
             if (up) return default;
+            if (!really) _down = _alone = _masked = false;
             bool mine = key == E && _down && Folders && !others && time - _last < 5000; _alone = false; if (!mine) return default;
             _held = true; return (true, _masked ? (byte)0 : Mask, Files);   // without the mask, Windows would take the Windows key for pressed alone
         }

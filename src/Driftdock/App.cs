@@ -135,12 +135,12 @@ sealed class App : Application
     {
         if (!Store.Now.OwnStart) { Native.Press(0x5B); return; }
         if (_front == Front.FullScreen && _start is not { IsOpen: true }) return;
-        if (!click && _start is { IsOpen: true } && DateTime.UtcNow - _swapped < TimeSpan.FromMilliseconds(500)) return;   // the same press that just brought it back
+        if (!click && _swapping) return;   // the press that brought up the one of Windows, or a second one, which the swap sees by itself
         MakeStart(); _start!.Inset = _dock?.Lift ?? 0; _start.Toggle(click); if (_start.IsOpen) _launch = null;   // whatever is still starting must not push the menu away
     }
     /// <param name="over">Also over a full-screen window: the one of Windows was there a moment ago too</param>
-    void EnsureStart(bool over = false) { if (_front == Front.FullScreen && !over) return; _swapped = DateTime.UtcNow; MakeStart(); _start!.Inset = _dock?.Lift ?? 0; _start.Ensure(); _launch = null; }
-    DateTime _swapped, _asked; bool _askSeen;
+    void EnsureStart(bool over = false) { if (_front == Front.FullScreen && !over) return; MakeStart(); _start!.Inset = _dock?.Lift ?? 0; _start.Ensure(); _launch = null; }
+    DateTime _asked; bool _askSeen;
     /// <summary>The Start menu of Windows, because the owner asked for it: then it isn't replaced.</summary>
     public void OpenTheirStart() { _asked = DateTime.UtcNow.AddSeconds(3); _askSeen = false; Native.Press(0x5B); }
     bool Asked(nint front)
@@ -236,17 +236,27 @@ sealed class App : Application
     /// <summary>Closes the Start of Windows and puts Driftdock's in its place.</summary>
     async void Swap(TheirStart.Do act, Front was)
     {
-        if (_swapping || !TheirStart.Is(Native.GetForegroundWindow())) return; _swapping = true;
+        if (_swapping || !TheirStart.Is(Native.GetForegroundWindow())) return;
+        if (act == TheirStart.Do.OpenOurs && TheirStart.OutOfReach(LastFront)) return;   // Task Manager and such: better the menu of Windows than none
+        _swapping = true; bool again = false;
         try
         {
             var ours = _start is null ? "not made yet" : $"{(_start.IsOpen ? "open" : "closed")}, last opened {Math.Min(_start.Age, 999999):0} ms ago"; var t = System.Diagnostics.Stopwatch.StartNew();
+            // the key was let go before the menu came, so when it is down now it is a second press: the owner wants no menu
+            async Task Until(Func<bool> done, int ms) { for (var w = System.Diagnostics.Stopwatch.StartNew(); !done() && w.ElapsedMilliseconds < ms; await Task.Delay(10)) again |= WinKey.Held; }
+            static bool Gone() => !TheirStart.KeyIsTheirs(Native.GetForegroundWindow());
+            async Task Away() { for (int i = 0; i < 2 && TheirStart.Is(Native.GetForegroundWindow()); i++) { Native.Press(0x1B); await Until(Gone, 400); } }
             // Windows lets nobody step in front of its open Start, whatever is tried. So that one is closed first, the way a person would.
-            for (int i = 0; i < 2 && TheirStart.Is(Native.GetForegroundWindow()); i++) { Native.Press(0x1B); for (int w = 0; w < 25 && TheirStart.KeyIsTheirs(Native.GetForegroundWindow()); w++) await Task.Delay(16); }
-            bool gone = !TheirStart.KeyIsTheirs(Native.GetForegroundWindow()), done = gone;
-            if (act == TheirStart.Do.GoBack) _start?.Close(false);
-            else if (gone) for (int i = 0; i < 2 && !(done = OursHasKeyboard); i++) { WithKeyboard(() => EnsureStart(true)); for (int w = 0; w < 25 && !OursHasKeyboard; w++) await Task.Delay(16); done = OursHasKeyboard; }
-            if (!done && act == TheirStart.Do.OpenOurs) _start?.Close(false);   // never one that is open but can't be typed in
-            if (_swapSaid++ < 5 || !done) Log.Write($"Windows' own Start came up and was {(!done ? "NOT " : "")}{(act == TheirStart.Do.GoBack ? "closed" : "replaced")} after {t.ElapsedMilliseconds} ms (before that: {was}; ours {ours})", null);
+            await Away(); bool done = Gone(); if (again) act = TheirStart.Do.GoBack;
+            if (act == TheirStart.Do.OpenOurs && done)
+            {
+                for (int i = 0; i < 2 && !again && !OursHasKeyboard; i++) { WithKeyboard(() => { if (_swapping) EnsureStart(true); }); await Until(() => OursHasKeyboard || again, 400); }
+                done = OursHasKeyboard;
+            }
+            if (again) { await Until(() => !WinKey.Held, 1000); await Task.Delay(150); act = TheirStart.Do.GoBack; await Away(); done = Gone(); }   // that press may have brought the one of Windows back
+            if (act == TheirStart.Do.GoBack) _start?.Close(true);
+            else if (!done) { _start?.Close(false); if (Gone()) OpenTheirStart(); }   // never one that can't be typed in, and never no menu at all
+            if (_swapSaid++ < 5 || !done) Log.Write($"Windows' own Start came up and was {(!done ? "NOT " : "")}{(act == TheirStart.Do.GoBack ? "closed" : "replaced")} after {t.ElapsedMilliseconds} ms (before that: {was}; ours {ours}{(again ? "; pressed twice" : "")})", null);
         }
         finally { _swapping = false; }
     }
