@@ -63,6 +63,11 @@ Put "Search all drives" "best week"; Check "search finds it" (Until { (Left) -li
 Put "Search all drives" ""; Check "clearing goes back to the folder" (Until { (Left) -eq "Evening tide.wav" })
 [IO.File]::WriteAllText("$dir\Music\Fresh tune.txt", "x"); Check "a new file shows by itself" (Until { (Left) -like "*Fresh tune.txt*" })
 
+# big icons, and back to lines
+Press "Videos"; Check "back in the videos" (Until { (Left) -like "Recordings*" }); $v = "Lines or big icons (Ctrl and the mouse wheel)"
+Press $v; Start-Sleep 2; Check "big icons show the same files ($(Left))" ((Left) -like "Recordings*Intro.mkv*"); Shot "icons"; Press $v; Start-Sleep 2; Check "bigger icons too" ((Left) -like "Recordings*Intro.mkv*"); Shot "icons-big"
+Press $v; Start-Sleep 1; Check "and back to lines" ((Left) -like "Recordings*Intro.mkv*")
+
 # tabs and one folder
 Press "New tab (Ctrl+T)"; Check "a new tab has one folder" (Until { @(Panes).Count -eq 1 }); Shot "tabs"; Press "Close this tab (Ctrl+W)"; Start-Sleep 1
 Press "Close"; Check "closes" ($p.WaitForExit(6000)); Check "remembers how it was" (Test-Path "$base\data\files.json")
