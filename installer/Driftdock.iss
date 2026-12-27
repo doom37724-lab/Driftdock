@@ -88,11 +88,11 @@ end;
 
 var FoldersWereOn: Boolean;
 
-// True when folders open in Driftdock. That version then also knows "--open-folders"; an older one would just start, and Setup would wait for it forever.
+// True when folders open in this Driftdock, not in a copy somewhere else. That version then also knows "--open-folders"; an older one would just start, and Setup would wait for it forever.
 function FoldersOpenHere(): Boolean;
 var command: String;
 begin
-  Result := RegQueryStringValue(HKCU, 'Software\Classes\Directory\shell\open\command', '', command) and (Pos('driftdockfiles.exe', Lowercase(command)) > 0) and FileExists(ExpandConstant('{app}\Driftdock.exe'));
+  Result := RegQueryStringValue(HKCU, 'Software\Classes\Directory\shell\open\command', '', command) and (Pos(Lowercase(ExpandConstant('{app}\DriftdockFiles.exe')), Lowercase(command)) > 0) and FileExists(ExpandConstant('{app}\Driftdock.exe'));
 end;
 
 procedure SwitchFolders(how: String);

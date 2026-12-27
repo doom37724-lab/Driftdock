@@ -90,6 +90,8 @@ public class FilesWindowTests : IDisposable
             try
             {
                 Do(a, "Others", true); Assert.False(Watches(b.Active)); Assert.True(Watches(a.Active)); b.AddTab(to); Assert.True(Watches(b.Active)); Do(b, "Use", Get<IList>(b, "_tabs")[0]); Assert.False(Watches(b.Active));   // not again before the other one is done
+                Do(a, "Others", false); Until(() => Watches(b.Active), "watched again"); var tab = Get<IList>(b, "_tabs")[1]!; var far = (Pane)tab.GetType().GetField("Left")!.GetValue(tab)!; var place = typeof(Pane).GetProperty("Folder")!;
+                place.SetValue(far, @"\\nowhere\share"); Do(a, "Others", true); place.SetValue(far, to); Assert.False(Watches(b.Active)); Assert.False(Get<bool>(far, "_held"));   // a network folder isn't looked for afterwards: that could hang the window
                 Do(a, "Others", false); Until(() => Watches(b.Active), "watched again");
                 var job = a.Bring([Path.Combine(_d, "proj")], to, true); Until(() => job.IsCompleted, "moved"); Assert.True(job.Result); Assert.True(Directory.Exists(Path.Combine(to, @"proj\renders"))); Assert.False(Directory.Exists(deep));
                 Until(() => b.Active.Folder == _d && Watches(b.Active), "went up to a folder that is still there");

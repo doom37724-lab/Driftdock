@@ -21,7 +21,8 @@ sealed partial class FilesWindow
     nint Asked(nint h, int m, nint w, nint l, ref bool done)
     {
         if ((uint)m != LetGo) return 0; done = true;
-        if (w == 1) { foreach (var p in Panes) if (p.LetGo()) _away.Add(p); _awayEnd.Stop(); _awayEnd.Start(); } else Dispatcher.BeginInvoke(Back);
+        // a network folder or USB stick is never watched; looking for it afterwards could hang this window while it is away
+        if (w == 1) { foreach (var p in Panes) if (Driftdock.Files.Places.CanWatch(p.Folder) && p.LetGo()) _away.Add(p); _awayEnd.Stop(); _awayEnd.Start(); } else Dispatcher.BeginInvoke(Back);
         return 1;
     }
     void Back() { _awayEnd.Stop(); var l = Panes.Where(_away.Contains).ToList(); _away.Clear(); l.ForEach(p => p.Resume()); }
